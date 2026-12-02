@@ -1,0 +1,51 @@
+# MikroTik Monitor v1.0.0
+
+Website pengelolaan & monitoring MikroTik — **CodeIgniter 4.7**, PHP ≥ 8.2, MySQL/MariaDB, Bootstrap 5.3, Bootstrap Icons, SweetAlert2, Chart.js.
+Tema light + navy-blue + orange, glassmorphism ringan (tanpa animasi berat), mode gelap.
+
+## Fitur
+- **Role**: Superadmin, Admin, Operator (RBAC per halaman & aksi; dicek ulang ke database di setiap request).
+- **Dashboard**: jumlah router online, CPU, pengguna aktif (hotspot+PPP), trafik real-time & kumulatif, log berisiko, peringatan, grafik CPU/memori/trafik/pengguna (1 jam – 30 hari), interface tersibuk.
+- **Router**: tambah/ubah/hapus, tes koneksi, detail live (resource, interface, pengguna aktif, DHCP, log), putus sesi, aktif/nonaktif interface, reboot (Superadmin + konfirmasi password).
+- **Penyimpanan trafik permanen**: sampel mentah (retensi dapat diatur) + **rekap per jam permanen** → **Laporan harian, mingguan, bulanan, tahunan** (grafik, tabel, ekspor CSV, cetak).
+- **Notifikasi Telegram**: router down/pulih, CPU/memori tinggi, WAN mati, lonjakan/penurunan trafik, log berisiko, login gagal beruntun, backup gagal.
+- **Keamanan**: prepared statement (anti SQL injection), output di-escape (anti XSS), CSRF, CSP dengan nonce, login throttle + captcha "Saya bukan robot" (bawaan atau Cloudflare Turnstile), kredensial router terenkripsi AES-256-GCM, `writable/` tidak bisa diakses via URL, ganti password wajib untuk akun baru.
+- **Backup database** (murni PHP, .sql.gz, otomatis harian + manual, unduh/restore dengan konfirmasi password), **migrasi database lewat web** (tanpa `php spark migrate`), **tong sampah** (pulihkan/hapus permanen), **audit log** lengkap (siapa, apa, kapan, IP, nilai sebelum/sesudah, filter & ekspor CSV).
+
+## Instalasi
+1. Unggah & ekstrak ZIP. **Arahkan document root domain ke folder `public/`** (disarankan). Jika tidak bisa, file `.htaccess` di root sudah memblokir `app/`, `writable/`, `vendor/`, `.env`, dsb.
+2. Pastikan `writable/` dapat ditulis (chmod 775) dan file `.env` dapat dibuat di root proyek.
+3. Buat database kosong (MySQL/MariaDB) — atau biarkan wizard membuatnya bila user DB berhak.
+4. Buka `https://domain-anda/install`:
+   - Salin **kode instalasi** dari file `writable/install.token` (lewat File Manager/FTP).
+   - Isi koneksi database → buat akun **Superadmin** → selesai (migrasi dijalankan otomatis). Wizard terkunci otomatis setelahnya.
+5. Ikuti **PANDUAN-MIKROTIK.md** untuk menghubungkan router dan menjadwalkan cron (tiap 1 menit).
+
+Jika memakai HTTPS (sangat disarankan), di `app/Config/App.php` set `forceGlobalSecureRequests = true` dan di `app/Config/Cookie.php` set `secure = true`.
+Zona waktu bawaan `Asia/Jakarta` (ubah `appTimezone` di `app/Config/App.php` untuk WITA/WIT).
+
+## Update ke versi baru
+1. Backup dulu (menu **Sistem → Backup Database**) — jangan timpa `.env` dan folder `writable/`.
+2. Unggah file versi baru (timpa `app/`, `public/`, `vendor/`).
+3. Login sebagai Superadmin → **Sistem → Migrasi Database → Jalankan migrasi**. Selama ada migrasi tertunda, Admin/Operator melihat halaman pemeliharaan.
+
+## Akun & hak akses ringkas
+| Fitur | Operator | Admin | Superadmin |
+|---|:-:|:-:|:-:|
+| Dashboard, router (lihat), laporan, log, peringatan | ✔ | ✔ | ✔ |
+| Putus pengguna aktif, aktif/nonaktif interface | ✔ | ✔ | ✔ |
+| Tambah/ubah/hapus router | – | ✔ | ✔ |
+| Kelola pengguna | – | operator | semua |
+| Audit log, tong sampah (lihat/pulihkan) | – | ✔ | ✔ |
+| Hapus permanen, backup/restore, migrasi, pengaturan, reboot router | – | – | ✔ |
+
+## Struktur penting
+```
+app/Libraries/RouterOSClient.php   klien RouterOS API (PHP murni)
+app/Libraries/Poller.php           pengambilan data, rekap per jam, deteksi anomali
+app/Libraries/BackupService.php    backup/restore
+app/Libraries/MigrationService.php migrasi via web
+app/Config/Access.php              matriks hak akses
+writable/                          data privat (kunci, backup, log, sesi) — dikunci dari URL
+```
+Perintah CLI opsional: `php spark mikrotik:poll [--force]`.

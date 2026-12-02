@@ -1,0 +1,13 @@
+# Jika document root domain = folder proyek ini (bukan public/), arahkan ke public/
+# DISARANKAN: arahkan document root ke folder public/ agar app/, writable/, vendor/ tidak terjangkau sama sekali.
+Options -Indexes
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(app|writable|vendor|system|tests|builds)(/|$) - [F,L]
+    RewriteRule ^(\.env|env|composer\.(json|lock)|spark|phpunit\.dist\.xml|preload\.php)$ - [F,L]
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+<FilesMatch "^(\.env|env|composer\.(json|lock)|spark|.*\.(sql|gz|log|key|lock|token))$">
+    Require all denied
+</FilesMatch>
