@@ -18,6 +18,11 @@ class MikrotikPoll extends BaseCommand
     {
         $force = CLI::getOption('force') !== null;
         $res   = (new Poller())->pollAll($force);
+        if ($res['pending_migration']) {
+            CLI::write('Polling ditunda: ada migrasi database tertunda (jalankan dari menu Sistem → Migrasi Database).', 'yellow');
+
+            return;
+        }
         if ($res['locked']) {
             CLI::write('Polling lain masih berjalan, dilewati.', 'yellow');
 

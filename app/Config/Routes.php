@@ -14,6 +14,9 @@ $routes->get('install', 'Install::index');
 $routes->post('install/db', 'Install::saveDb');
 $routes->post('install/finish', 'Install::finish');
 
+// ---- PWA ----
+$routes->get('manifest.webmanifest', 'Pwa::manifest');
+
 // ---- Autentikasi ----
 $routes->get('/', 'Auth::root');
 $routes->get('login', 'Auth::login');

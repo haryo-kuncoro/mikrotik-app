@@ -92,10 +92,10 @@ class RouterLive extends BaseController
                         $rows = $api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name,status,server,last-seen,comment']);
                     } catch (RouterOSException $e) {
                     }
-                    $out = ['ok' => true, 'rows' => array_map(static fn ($x) => ['address' => $x['address'] ?? '', 'mac' => $x['mac-address'] ?? '', 'host' => $x['host-name'] ?? '', 'status' => $x['status'] ?? '', 'server' => $x['server'] ?? '', 'last' => $x['last-seen'] ?? '', 'comment' => $x['comment'] ?? ''], array_slice($rows, 0, 500))];
+                    $out = ['ok' => true, 'rows' => array_map(static fn ($x) => ['address' => $x['address'] ?? '', 'mac' => $x['mac-address'] ?? '', 'host' => $x['host-name'] ?? '', 'status' => $x['status'] ?? '', 'server' => $x['server'] ?? '', 'last' => $x['last-seen'] ?? '', 'comment' => $x['comment'] ?? ''], array_slice($rows, 0, 5000))];
                     break;
                 default: // logs
-                    $rows = array_reverse(array_slice($api->comm('/log/print', ['.proplist' => 'time,topics,message']), -150));
+                    $rows = array_reverse(array_slice($api->comm('/log/print', ['.proplist' => 'time,topics,message']), -500));
                     $out  = ['ok' => true, 'rows' => array_map(static function ($x) {
                         [$sev, $risky] = \App\Libraries\LogClassifier::classify($x['topics'] ?? '', $x['message'] ?? '');
 

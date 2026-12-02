@@ -7,6 +7,7 @@
     <meta name="csrf-hash" content="<?= csrf_hash() ?>">
     <meta name="robots" content="noindex,nofollow">
     <title>Masuk · <?= esc($appName) ?></title>
+    <?= view('partials/pwa_head') ?>
     <script src="<?= asset('js/theme-init.js') ?>"></script>
     <link rel="stylesheet" href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= asset('vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
@@ -14,7 +15,7 @@
 </head>
 <body class="auth-body">
 <div class="auth-card glass">
-    <div class="d-flex justify-content-end"><button class="btn btn-icon theme-toggle" type="button" aria-label="Ganti tema"><i class="bi bi-moon-stars"></i></button></div>
+    <div class="d-flex justify-content-end gap-1"><button class="btn btn-icon d-none" id="btnInstall" type="button" title="Pasang aplikasi" aria-label="Pasang aplikasi"><i class="bi bi-download"></i></button><button class="btn btn-icon theme-toggle" type="button" aria-label="Ganti tema"><i class="bi bi-moon-stars"></i></button></div>
     <div class="text-center mb-3">
         <div class="auth-logo"><i class="bi bi-router-fill"></i></div>
         <h1 class="h4 fw-bold mb-1"><?= esc($appName) ?></h1>

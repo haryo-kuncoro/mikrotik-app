@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="id" data-bs-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pembaruan sistem</title>
+<?= view('partials/pwa_head') ?>
 <script src="<?= asset('js/theme-init.js') ?>"></script>
 <link rel="stylesheet" href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>"><link rel="stylesheet" href="<?= asset('vendor/bootstrap-icons/bootstrap-icons.min.css') ?>"><link rel="stylesheet" href="<?= asset('css/app.css') ?>"></head>
 <body class="auth-body"><div class="auth-card glass text-center">

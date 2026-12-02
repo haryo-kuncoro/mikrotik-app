@@ -15,7 +15,15 @@ class Poller
     /** @return array{polled:int, ok:int, failed:int, skipped:int, locked:bool} */
     public function pollAll(bool $force = false): array
     {
-        $summary = ['polled' => 0, 'ok' => 0, 'failed' => 0, 'skipped' => 0, 'locked' => false];
+        $summary = ['polled' => 0, 'ok' => 0, 'failed' => 0, 'skipped' => 0, 'locked' => false, 'pending_migration' => false];
+
+        // Setelah update versi, tunggu superadmin menjalankan migrasi (hindari error skema di cron)
+        if (MigrationService::pendingCount() > 0) {
+            $summary['pending_migration'] = true;
+            log_message('warning', 'Polling ditunda: ada migrasi database tertunda.');
+
+            return $summary;
+        }
 
         $dir = WRITEPATH . 'locks';
         if (! is_dir($dir)) {
@@ -170,8 +178,9 @@ class Poller
         $users = $hotspot + $ppp;
         DbUtil::upsert('metrics_hourly', ['router_id', 'hour_start'], [
             'router_id' => $rid, 'hour_start' => $hour, 'cpu_sum' => $cpu, 'cpu_max' => $cpu,
-            'mem_sum' => $memPct, 'mem_max' => $memPct, 'users_sum' => $users, 'users_max' => $users, 'samples' => 1,
-        ], ['cpu_sum', 'mem_sum', 'users_sum', 'samples'], ['cpu_max', 'mem_max', 'users_max']);
+            'mem_sum' => $memPct, 'mem_max' => $memPct, 'users_sum' => $users, 'users_max' => $users,
+            'dhcp_sum' => $dhcp, 'dhcp_max' => $dhcp, 'samples' => 1,
+        ], ['cpu_sum', 'mem_sum', 'users_sum', 'dhcp_sum', 'samples'], ['cpu_max', 'mem_max', 'users_max', 'dhcp_max']);
 
         // ---- Log router ----
         [$newLogs, $newRisky, $riskyMsgs, $hasCritical] = $this->storeLogs($rid, $logs, $now);

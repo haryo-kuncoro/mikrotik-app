@@ -1,6 +1,11 @@
 # Disable directory browsing
 Options -Indexes
 
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+    AddType image/svg+xml .svg
+</IfModule>
+
 # Blokir file tersembunyi & ekstensi sensitif
 <FilesMatch "(^\.|\.(sql|gz|log|key|lock|token|env|bak|ini)$)">
     Require all denied

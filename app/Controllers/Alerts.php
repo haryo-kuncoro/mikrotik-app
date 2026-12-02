@@ -17,14 +17,14 @@ class Alerts extends BaseController
         if ($q !== '') {
             $b->groupStart()->like('a.title', $q)->orLike('a.message', $q)->orLike('r.nama', $q)->groupEnd();
         }
-        $perPage = 15;
+        $perPage = per_page(15);
         $page    = max(1, (int) $this->request->getGet('page'));
         $total   = (clone $b)->countAllResults(false);
         $rows    = $b->orderBy('a.id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
         $pager   = service('pager');
         $pager->makeLinks($page, $perPage, $total, 'bootstrap_full');
 
-        return view('alerts/index', ['rows' => $rows, 'pager' => $pager, 'status' => $st, 'q' => $q, 'total' => $total]);
+        return view('alerts/index', ['rows' => $rows, 'pager' => $pager, 'status' => $st, 'q' => $q, 'total' => $total, 'page' => $page, 'perPage' => $perPage]);
     }
 
     public function ack(int $id)

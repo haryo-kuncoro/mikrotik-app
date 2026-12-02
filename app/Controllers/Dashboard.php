@@ -56,6 +56,7 @@ class Dashboard extends BaseController
         }
         $cpuVals = [];
         $users   = 0;
+        $dhcp    = 0;
         $rx      = 0;
         $tx      = 0;
         $rows    = [];
@@ -65,6 +66,7 @@ class Dashboard extends BaseController
             if ($live) {
                 $cpuVals[] = (int) $m['cpu_load'];
                 $users    += (int) $m['active_hotspot'] + (int) $m['active_ppp'];
+                $dhcp     += (int) $m['dhcp_leases'];
                 $rx       += (int) $m['rx_bps'];
                 $tx       += (int) $m['tx_bps'];
             }
@@ -73,6 +75,7 @@ class Dashboard extends BaseController
                 'uptime' => $r['uptime'], 'cpu' => $m ? (int) $m['cpu_load'] : null,
                 'mem' => ($m && $m['mem_total'] > 0) ? (int) round($m['mem_used'] * 100 / $m['mem_total']) : null,
                 'users' => $m ? (int) $m['active_hotspot'] + (int) $m['active_ppp'] : null,
+                'dhcp' => $m ? (int) $m['dhcp_leases'] : null,
                 'rx' => $m ? (int) $m['rx_bps'] : null, 'tx' => $m ? (int) $m['tx_bps'] : null,
                 'last_poll' => $r['last_poll'] ? time_ago($r['last_poll']) : 'belum pernah', 'error' => $r['status'] === 'offline' ? $r['last_error'] : null,
             ];
@@ -120,7 +123,7 @@ class Dashboard extends BaseController
             'cards' => [
                 'routers_total' => count($routers), 'routers_online' => $online, 'routers_offline' => $offline,
                 'cpu_avg' => $cpuVals ? (int) round(array_sum($cpuVals) / count($cpuVals)) : null,
-                'users' => $users, 'rx_bps' => $rx, 'tx_bps' => $tx,
+                'users' => $users, 'dhcp' => $dhcp, 'rx_bps' => $rx, 'tx_bps' => $tx,
                 'today_rx' => (int) ($t['rx'] ?? 0), 'today_tx' => (int) ($t['tx'] ?? 0),
                 'month_total' => (int) ($m30['rx'] ?? 0) + (int) ($m30['tx'] ?? 0),
                 'risky_24h' => $riskyCount, 'alerts_open' => $alertsOpen,

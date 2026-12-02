@@ -32,9 +32,10 @@ class Users extends BaseController
         if ($q !== '') {
             $m->groupStart()->like('nama', $q)->orLike('username', $q)->orLike('email', $q)->groupEnd();
         }
-        $rows = $m->orderBy('role', 'ASC')->orderBy('nama', 'ASC')->paginate(10);
+        $perPage = per_page(10);
+        $rows    = $m->orderBy('role', 'ASC')->orderBy('nama', 'ASC')->paginate($perPage);
 
-        return view('users/index', ['rows' => $rows, 'pager' => $m->pager, 'q' => $q]);
+        return view('users/index', ['rows' => $rows, 'pager' => $m->pager, 'q' => $q, 'total' => $m->pager->getTotal(), 'page' => $m->pager->getCurrentPage(), 'perPage' => $perPage]);
     }
 
     public function create()

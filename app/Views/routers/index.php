@@ -45,6 +45,6 @@
             </tbody>
         </table>
     </div>
-    <div class="card-footer"><?= $pager->links('default', 'bootstrap_full') ?></div>
+    <?= view('partials/pagebar', ['pager' => $pager, 'total' => $total, 'page' => $page, 'perPage' => $perPage]) ?>
 </div>
 <?= $this->endSection() ?>

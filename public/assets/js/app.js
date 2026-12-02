@@ -102,6 +102,13 @@
       if (b) setTimeout(function () { b.disabled = true; }, 0);
     });
 
+    /* Pilihan jumlah baris per halaman (tabel server-side) */
+    document.addEventListener('change', function (e) {
+        var sel = e.target.closest ? e.target.closest('select[data-per-page]') : null;
+        if (!sel) return;
+        var u = new URL(location.href); u.searchParams.set('per_page', sel.value); u.searchParams.delete('page'); location.href = u.toString();
+    });
+
     /* Sidebar mobile */
     var tg = document.getElementById('sideToggle'), bd = document.getElementById('sideBackdrop');
     if (tg) tg.addEventListener('click', function () { document.body.classList.toggle('side-open'); });
@@ -132,6 +139,40 @@
       (navigator.clipboard ? navigator.clipboard.writeText(txt.trim()) : Promise.reject()).then(function () { App.toast('success', 'Disalin ke clipboard'); }, function () { App.toast('error', 'Gagal menyalin'); });
     });
   });
+
+  /* ---- PWA: service worker + tombol "Pasang aplikasi" ---- */
+  (function () {
+    var base = meta('app-base') || document.baseURI;
+    var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', function () { navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch(function () {}); });
+    }
+    var deferred = null, btn = function () { return document.getElementById('btnInstall'); };
+    var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault(); deferred = e;
+      var b = btn(); if (b && !standalone) b.classList.remove('d-none');
+    });
+    window.addEventListener('appinstalled', function () {
+      deferred = null; var b = btn(); if (b) b.classList.add('d-none'); App.toast('success', 'Aplikasi berhasil dipasang');
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+      var b = btn(); if (!b || standalone) return;
+      if (isIOS && !deferred) b.classList.remove('d-none');
+      b.addEventListener('click', function () {
+        if (deferred) {
+          deferred.prompt();
+          deferred.userChoice.then(function () { deferred = null; b.classList.add('d-none'); });
+        } else if (isIOS) {
+          Swal.fire({ icon: 'info', title: 'Pasang di iPhone/iPad', html: '<div class="text-start small">Buka lewat <b>Safari</b>, ketuk tombol <b>Bagikan</b> <i class="bi bi-box-arrow-up"></i>, lalu pilih <b>Tambah ke Layar Utama</b>.</div>', confirmButtonText: 'Mengerti' });
+        }
+      });
+    });
+    // warna bar status mengikuti tema
+    document.addEventListener('themechange', function (e) {
+      var m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = e.detail.dark ? '#08101f' : '#0f2a5c';
+    });
+  })();
 
   /* ---- Grafik: konfigurasi bersama Chart.js ---- */
   App.chartColors = function () {

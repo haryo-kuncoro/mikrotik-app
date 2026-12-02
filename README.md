@@ -1,15 +1,17 @@
-# MikroTik Monitor v1.0.0
+# MikroTik Monitor v1.1.0
 
 Website pengelolaan & monitoring MikroTik — **CodeIgniter 4.7**, PHP ≥ 8.2, MySQL/MariaDB, Bootstrap 5.3, Bootstrap Icons, SweetAlert2, Chart.js.
 Tema light + navy-blue + orange, glassmorphism ringan (tanpa animasi berat), mode gelap.
 
 ## Fitur
 - **Role**: Superadmin, Admin, Operator (RBAC per halaman & aksi; dicek ulang ke database di setiap request).
-- **Dashboard**: jumlah router online, CPU, pengguna aktif (hotspot+PPP), trafik real-time & kumulatif, log berisiko, peringatan, grafik CPU/memori/trafik/pengguna (1 jam – 30 hari), interface tersibuk.
+- **Dashboard**: jumlah router online, CPU, pengguna aktif (hotspot+PPP), **pengguna DHCP (bound)** beserta grafiknya, trafik real-time & kumulatif, log berisiko, peringatan, grafik CPU/memori/trafik/pengguna (1 jam – 30 hari), interface tersibuk.
 - **Router**: tambah/ubah/hapus, tes koneksi, detail live (resource, interface, pengguna aktif, DHCP, log), putus sesi, aktif/nonaktif interface, reboot (Superadmin + konfirmasi password).
 - **Penyimpanan trafik permanen**: sampel mentah (retensi dapat diatur) + **rekap per jam permanen** → **Laporan harian, mingguan, bulanan, tahunan** (grafik, tabel, ekspor CSV, cetak).
 - **Notifikasi Telegram**: router down/pulih, CPU/memori tinggi, WAN mati, lonjakan/penurunan trafik, log berisiko, login gagal beruntun, backup gagal.
 - **Keamanan**: prepared statement (anti SQL injection), output di-escape (anti XSS), CSRF, CSP dengan nonce, login throttle + captcha "Saya bukan robot" (bawaan atau Cloudflare Turnstile), kredensial router terenkripsi AES-256-GCM, `writable/` tidak bisa diakses via URL, ganti password wajib untuk akun baru.
+- **Pagination** di semua tabel panjang: server-side (Pengguna, Router, Audit, Log, Peringatan, Tong Sampah; pilih 10/20/50/100 per halaman) dan client-side + pencarian di tab live router (Pengguna aktif, DHCP, Log live, Interface).
+- **PWA**: bisa dipasang sebagai aplikasi (tombol **Pasang** di bar atas/login; di iPhone: Bagikan → Tambah ke Layar Utama), ikon & favicon senada, halaman offline. **Wajib HTTPS** (atau localhost) agar tombol pasang muncul. Service worker hanya menyimpan aset statis, tidak pernah halaman/data.
 - **Backup database** (murni PHP, .sql.gz, otomatis harian + manual, unduh/restore dengan konfirmasi password), **migrasi database lewat web** (tanpa `php spark migrate`), **tong sampah** (pulihkan/hapus permanen), **audit log** lengkap (siapa, apa, kapan, IP, nilai sebelum/sesudah, filter & ekspor CSV).
 
 ## Instalasi
@@ -27,7 +29,8 @@ Zona waktu bawaan `Asia/Jakarta` (ubah `appTimezone` di `app/Config/App.php` unt
 ## Update ke versi baru
 1. Backup dulu (menu **Sistem → Backup Database**) — jangan timpa `.env` dan folder `writable/`.
 2. Unggah file versi baru (timpa `app/`, `public/`, `vendor/`).
-3. Login sebagai Superadmin → **Sistem → Migrasi Database → Jalankan migrasi**. Selama ada migrasi tertunda, Admin/Operator melihat halaman pemeliharaan.
+3. Login sebagai Superadmin → **Sistem → Migrasi Database → Jalankan migrasi**. Selama ada migrasi tertunda, Admin/Operator melihat halaman pemeliharaan dan poller/cron menunggu (tidak error).
+4. v1.1.0 menambah migrasi `AddDhcpToMetricsHourly` (kolom rekap DHCP per jam) — wajib dijalankan. Setelah update, tekan Ctrl+F5 sekali agar cache browser/service worker diperbarui.
 
 ## Akun & hak akses ringkas
 | Fitur | Operator | Admin | Superadmin |

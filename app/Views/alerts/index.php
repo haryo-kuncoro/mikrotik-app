@@ -31,6 +31,6 @@
         <?php endforeach; ?>
         <?php if (! $rows): ?><tr><td colspan="7" class="empty"><i class="bi bi-bell-slash"></i>Tidak ada peringatan.</td></tr><?php endif; ?>
         </tbody></table></div>
-    <div class="card-footer"><?= $pager->links('default', 'bootstrap_full') ?></div>
+    <?= view('partials/pagebar', ['pager' => $pager, 'total' => $total, 'page' => $page, 'perPage' => $perPage]) ?>
 </div>
 <?= $this->endSection() ?>

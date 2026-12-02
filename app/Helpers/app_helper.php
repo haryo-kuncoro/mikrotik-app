@@ -169,3 +169,13 @@ if (! function_exists('csp_nonce')) {
         return \App\Libraries\Csp::nonce();
     }
 }
+
+if (! function_exists('per_page')) {
+    /** Jumlah baris per halaman dari ?per_page= (hanya nilai yang diizinkan). */
+    function per_page(int $default = 20): int
+    {
+        $v = (int) service('request')->getGet('per_page');
+
+        return in_array($v, [10, 20, 50, 100], true) ? $v : $default;
+    }
+}

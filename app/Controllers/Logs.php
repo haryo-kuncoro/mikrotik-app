@@ -27,7 +27,7 @@ class Logs extends BaseController
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
             $b->where('l.log_time <=', $to . ' 23:59:59');
         }
-        $perPage = 20;
+        $perPage = per_page(20);
         $page    = max(1, (int) $this->request->getGet('page'));
         $total   = (clone $b)->countAllResults(false);
         $rows    = $b->orderBy('l.log_time', 'DESC')->orderBy('l.id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
@@ -35,7 +35,7 @@ class Logs extends BaseController
         $pager->makeLinks($page, $perPage, $total, 'bootstrap_full');
 
         return view('logs/index', [
-            'rows' => $rows, 'pager' => $pager, 'routers' => $db->table('routers')->select('id,nama')->where('deleted_at', null)->orderBy('nama')->get()->getResultArray(),
+            'rows' => $rows, 'pager' => $pager, 'page' => $page, 'perPage' => $perPage, 'routers' => $db->table('routers')->select('id,nama')->where('deleted_at', null)->orderBy('nama')->get()->getResultArray(),
             'f' => ['router' => $rid, 'severity' => $sev, 'risky' => $risk, 'q' => $q, 'from' => $from, 'to' => $to], 'total' => $total,
         ]);
     }

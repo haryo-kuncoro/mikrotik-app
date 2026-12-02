@@ -27,10 +27,11 @@
     <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon green"><i class="bi bi-hdd-network"></i></div><div><div class="stat-label">Router online</div><div class="stat-value" id="cOnline">–</div><div class="stat-sub" id="cOffline"></div></div></div></div>
     <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon navy"><i class="bi bi-cpu"></i></div><div><div class="stat-label">CPU rata-rata</div><div class="stat-value" id="cCpu">–</div><div class="stat-sub">router online</div></div></div></div>
     <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon orange"><i class="bi bi-people"></i></div><div><div class="stat-label">Pengguna aktif</div><div class="stat-value" id="cUsers">–</div><div class="stat-sub">hotspot + PPP</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon green"><i class="bi bi-diagram-3"></i></div><div><div class="stat-label">Pengguna DHCP (bound)</div><div class="stat-value" id="cDhcp">–</div><div class="stat-sub">lease aktif saat ini</div></div></div></div>
     <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon red"><i class="bi bi-exclamation-octagon"></i></div><div><div class="stat-label">Log berisiko 24 jam</div><div class="stat-value" id="cRisky">–</div><div class="stat-sub" id="cAlerts"></div></div></div></div>
     <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon navy"><i class="bi bi-arrow-down-circle"></i></div><div><div class="stat-label">Download sekarang</div><div class="stat-value" id="cRx">–</div><div class="stat-sub" id="cTodayRx"></div></div></div></div>
     <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon orange"><i class="bi bi-arrow-up-circle"></i></div><div><div class="stat-label">Upload sekarang</div><div class="stat-value" id="cTx">–</div><div class="stat-sub" id="cTodayTx"></div></div></div></div>
-    <div class="col-12 col-xl-6"><div class="card stat"><div class="stat-icon navy"><i class="bi bi-calendar-month"></i></div><div><div class="stat-label">Total trafik bulan ini</div><div class="stat-value" id="cMonth">–</div><div class="stat-sub">tersimpan permanen untuk laporan</div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card stat"><div class="stat-icon navy"><i class="bi bi-calendar-month"></i></div><div><div class="stat-label">Total trafik bulan ini</div><div class="stat-value" id="cMonth">–</div><div class="stat-sub">tersimpan permanen untuk laporan</div></div></div></div>
 </div>
 
 <div class="card mb-3">
@@ -46,8 +47,9 @@
         <div class="row g-3">
             <div class="col-lg-8"><div class="small text-secondary fw-semibold mb-1">Trafik (download / upload)</div><div class="chart-box"><canvas id="chTraffic"></canvas></div></div>
             <div class="col-lg-4"><div class="small text-secondary fw-semibold mb-1">Pengguna aktif</div><div class="chart-box"><canvas id="chUsers"></canvas></div></div>
-            <div class="col-lg-6"><div class="small text-secondary fw-semibold mb-1">CPU (%)</div><div class="chart-box sm"><canvas id="chCpu"></canvas></div></div>
-            <div class="col-lg-6"><div class="small text-secondary fw-semibold mb-1">Memori (%)</div><div class="chart-box sm"><canvas id="chMem"></canvas></div></div>
+            <div class="col-lg-4"><div class="small text-secondary fw-semibold mb-1">CPU (%)</div><div class="chart-box sm"><canvas id="chCpu"></canvas></div></div>
+            <div class="col-lg-4"><div class="small text-secondary fw-semibold mb-1">Memori (%)</div><div class="chart-box sm"><canvas id="chMem"></canvas></div></div>
+            <div class="col-lg-4"><div class="small text-secondary fw-semibold mb-1">Pengguna DHCP bound</div><div class="chart-box sm"><canvas id="chDhcp"></canvas></div></div>
         </div>
     </div>
 </div>
@@ -57,8 +59,8 @@
         <div class="card h-100">
             <div class="card-header"><i class="bi bi-hdd-network text-accent"></i> Status router <small class="text-secondary ms-auto fw-normal" id="updated"></small></div>
             <div class="table-responsive"><table class="table table-hover">
-                <thead><tr><th>Router</th><th>Status</th><th>CPU</th><th>Memori</th><th>Pengguna</th><th>Trafik ↓ / ↑</th></tr></thead>
-                <tbody id="tblRouters"><tr><td colspan="6" class="empty">Memuat…</td></tr></tbody>
+                <thead><tr><th>Router</th><th>Status</th><th>CPU</th><th>Memori</th><th>Hotspot+PPP</th><th>DHCP</th><th>Trafik ↓ / ↑</th></tr></thead>
+                <tbody id="tblRouters"><tr><td colspan="7" class="empty">Memuat…</td></tr></tbody>
             </table></div>
         </div>
     </div>
@@ -91,6 +93,7 @@
     var traffic = App.lineChart(document.getElementById('chTraffic'), { datasets: [ds('Download', 'rx'), ds('Upload', 'tx')], fmt: App.bps, themed: [{ i: 0, key: 'rx' }, { i: 1, key: 'tx' }] });
     var users = App.lineChart(document.getElementById('chUsers'), { datasets: [{ label: 'Pengguna', data: [], borderColor: C.tx, backgroundColor: App.alpha(C.tx, .12) }], themed: [{ i: 0, key: 'tx' }] });
     var cpu = App.lineChart(document.getElementById('chCpu'), { datasets: [{ label: 'CPU %', data: [], borderColor: C.rx, backgroundColor: App.alpha(C.rx, .12) }], max: 100, hardMax: 100, fmt: function (v) { return v + '%'; }, themed: [{ i: 0, key: 'rx' }] });
+    var dhcpCh = App.lineChart(document.getElementById('chDhcp'), { datasets: [{ label: 'DHCP bound', data: [], borderColor: C.rx, backgroundColor: App.alpha(C.rx, .12) }], fmt: function (v) { return v; }, themed: [{ i: 0, key: 'rx' }] });
     var mem = App.lineChart(document.getElementById('chMem'), { datasets: [{ label: 'Memori %', data: [], borderColor: C.tx, backgroundColor: App.alpha(C.tx, .12) }], max: 100, hardMax: 100, fmt: function (v) { return v + '%'; }, themed: [{ i: 0, key: 'tx' }] });
 
     function set(ch, labels, series) { ch.data.labels = labels; series.forEach(function (s, i) { ch.data.datasets[i].data = s; }); ch.update('none'); }
@@ -103,6 +106,7 @@
         txt('cOffline', c.routers_offline ? c.routers_offline + ' offline' : 'semua normal');
         txt('cCpu', c.cpu_avg == null ? '–' : c.cpu_avg + '%');
         txt('cUsers', c.users.toLocaleString('id-ID'));
+        txt('cDhcp', c.dhcp.toLocaleString('id-ID'));
         txt('cRisky', c.risky_24h.toLocaleString('id-ID'));
         txt('cAlerts', c.alerts_open + ' peringatan terbuka');
         txt('cRx', App.bps(c.rx_bps)); txt('cTx', App.bps(c.tx_bps));
@@ -111,12 +115,12 @@
         txt('updated', 'Diperbarui ' + d.generated);
 
         var ch = d.chart;
-        set(traffic, ch.labels, [ch.rx, ch.tx]); set(users, ch.labels, [ch.users]); set(cpu, ch.labels, [ch.cpu]); set(mem, ch.labels, [ch.mem]);
+        set(traffic, ch.labels, [ch.rx, ch.tx]); set(users, ch.labels, [ch.users]); set(cpu, ch.labels, [ch.cpu]); set(mem, ch.labels, [ch.mem]); set(dhcpCh, ch.labels, [ch.dhcp]);
 
         document.getElementById('tblRouters').innerHTML = d.routers.length ? d.routers.map(function (r) {
             var st = r.status === 'online' ? '<span class="badge badge-soft-success">Online</span>' : (r.status === 'offline' ? '<span class="badge badge-soft-danger">Offline</span>' : '<span class="badge badge-soft-secondary">Belum diketahui</span>');
-            return '<tr><td><a class="fw-semibold" href="<?= base_url('router') ?>/' + r.id + '">' + App.esc(r.nama) + '</a><div class="small text-secondary">' + App.esc(r.host) + (r.error ? ' · <span class="text-danger">' + App.esc(r.error) + '</span>' : '') + '</div></td><td>' + st + '<div class="small text-secondary">' + App.esc(r.last_poll) + '</div></td><td>' + meter(r.cpu) + '</td><td>' + meter(r.mem) + '</td><td>' + (r.users == null ? '–' : r.users) + '</td><td class="small">' + (r.rx == null ? '–' : App.bps(r.rx) + ' / ' + App.bps(r.tx)) + '</td></tr>';
-        }).join('') : '<tr><td colspan="6" class="empty">Tidak ada data.</td></tr>';
+            return '<tr><td><a class="fw-semibold" href="<?= base_url('router') ?>/' + r.id + '">' + App.esc(r.nama) + '</a><div class="small text-secondary">' + App.esc(r.host) + (r.error ? ' · <span class="text-danger">' + App.esc(r.error) + '</span>' : '') + '</div></td><td>' + st + '<div class="small text-secondary">' + App.esc(r.last_poll) + '</div></td><td>' + meter(r.cpu) + '</td><td>' + meter(r.mem) + '</td><td>' + (r.users == null ? '–' : r.users) + '</td><td>' + (r.dhcp == null ? '–' : r.dhcp) + '</td><td class="small">' + (r.rx == null ? '–' : App.bps(r.rx) + ' / ' + App.bps(r.tx)) + '</td></tr>';
+        }).join('') : '<tr><td colspan="7" class="empty">Tidak ada data.</td></tr>';
 
         var sev = { critical: 'danger', error: 'danger', warning: 'warning', info: 'info' };
         document.getElementById('listAlerts').innerHTML = d.alerts.length ? d.alerts.map(function (a) {

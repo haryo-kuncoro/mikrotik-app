@@ -40,7 +40,7 @@ class Audit extends BaseController
 
     public function index()
     {
-        $perPage = 20;
+        $perPage = per_page(20);
         $page    = max(1, (int) $this->request->getGet('page'));
         $b       = $this->query();
         $total   = (clone $b)->countAllResults(false);
@@ -50,7 +50,7 @@ class Audit extends BaseController
         $db = db_connect();
 
         return view('audit/index', [
-            'rows' => $rows, 'pager' => $pager, 'total' => $total,
+            'rows' => $rows, 'pager' => $pager, 'total' => $total, 'page' => $page, 'perPage' => $perPage,
             'modules' => array_column($db->query('SELECT DISTINCT module FROM audit_logs ORDER BY module')->getResultArray(), 'module'),
             'actions' => array_column($db->query('SELECT DISTINCT action FROM audit_logs ORDER BY action')->getResultArray(), 'action'),
             'f' => ['user' => $this->request->getGet('user'), 'module' => $this->request->getGet('module'), 'action' => $this->request->getGet('action'),

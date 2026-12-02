@@ -25,7 +25,7 @@ class Charts
         $from  = $to - $span;
 
         $buckets = [];
-        $init = static fn () => ['cpu_s' => 0, 'cpu_n' => 0, 'mem_s' => 0, 'mem_n' => 0, 'users' => [], 'rx' => [], 'tx' => []];
+        $init = static fn () => ['cpu_s' => 0, 'cpu_n' => 0, 'mem_s' => 0, 'mem_n' => 0, 'users' => [], 'dhcp' => [], 'rx' => [], 'tx' => []];
 
         if ($range === '7d' || $range === '30d') {
             // Gunakan rekap per jam (permanen) agar ringan
@@ -40,6 +40,7 @@ class Charts
                 $buckets[$k]['mem_s'] += $r['mem_sum'] / $n;
                 $buckets[$k]['mem_n']++;
                 $buckets[$k]['users'][$r['router_id']] = ($buckets[$k]['users'][$r['router_id']] ?? 0) + $r['users_sum'] / $n;
+                $buckets[$k]['dhcp'][$r['router_id']]  = ($buckets[$k]['dhcp'][$r['router_id']] ?? 0) + $r['dhcp_sum'] / $n;
             }
             $b = $db->table('traffic_hourly')->where('is_total', 1)->where('hour_start >=', date('Y-m-d H:00:00', $from));
             $routerId ? $b->where('router_id', $routerId) : null;
@@ -57,10 +58,13 @@ class Charts
                 foreach ($bk['users'] as $rid => $v) {
                     $bk['users'][$rid] = $v / $hoursPer;
                 }
+                foreach ($bk['dhcp'] as $rid => $v) {
+                    $bk['dhcp'][$rid] = $v / $hoursPer;
+                }
             }
             unset($bk);
         } else {
-            $b = $db->table('router_metrics')->select('router_id,cpu_load,mem_used,mem_total,active_hotspot,active_ppp,rx_bps,tx_bps,recorded_at')
+            $b = $db->table('router_metrics')->select('router_id,cpu_load,mem_used,mem_total,active_hotspot,active_ppp,dhcp_leases,rx_bps,tx_bps,recorded_at')
                 ->where('recorded_at >=', date('Y-m-d H:i:s', $from))->orderBy('recorded_at', 'ASC');
             $routerId ? $b->where('router_id', $routerId) : null;
             $tmp = [];
@@ -83,6 +87,7 @@ class Charts
                     $buckets[$k]['mem_s'] += $memPct / $c;
                     $buckets[$k]['mem_n']++;
                     $buckets[$k]['users'][$rid] = (array_sum(array_column($rows, 'active_hotspot')) + array_sum(array_column($rows, 'active_ppp'))) / $c;
+                    $buckets[$k]['dhcp'][$rid] = array_sum(array_column($rows, 'dhcp_leases')) / $c;
                     $rxSum += array_sum(array_column($rows, 'rx_bps')) / $c;
                     $txSum += array_sum(array_column($rows, 'tx_bps')) / $c;
                 }
@@ -92,12 +97,13 @@ class Charts
         }
 
         ksort($buckets);
-        $out = ['range' => $range, 'labels' => [], 'cpu' => [], 'mem' => [], 'users' => [], 'rx' => [], 'tx' => []];
+        $out = ['range' => $range, 'labels' => [], 'cpu' => [], 'mem' => [], 'users' => [], 'dhcp' => [], 'rx' => [], 'tx' => []];
         foreach ($buckets as $k => $v) {
             $out['labels'][] = date($fmt, $k);
             $out['cpu'][]    = $v['cpu_n'] ? round($v['cpu_s'] / $v['cpu_n'], 1) : null;
             $out['mem'][]    = $v['mem_n'] ? round($v['mem_s'] / $v['mem_n'], 1) : null;
             $out['users'][]  = (int) round(array_sum($v['users']));
+            $out['dhcp'][]   = (int) round(array_sum($v['dhcp']));
             $out['rx'][]     = (int) round(array_sum($v['rx']));
             $out['tx'][]     = (int) round(array_sum($v['tx']));
         }

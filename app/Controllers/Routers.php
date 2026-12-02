@@ -22,9 +22,10 @@ class Routers extends BaseController
         if (in_array($st, ['online', 'offline', 'unknown'], true)) {
             $m->where('status', $st);
         }
-        $rows = $m->orderBy('nama', 'ASC')->paginate(10);
+        $perPage = per_page(10);
+        $rows    = $m->orderBy('nama', 'ASC')->paginate($perPage);
 
-        return view('routers/index', ['rows' => $rows, 'pager' => $m->pager, 'q' => $q, 'status' => $st]);
+        return view('routers/index', ['rows' => $rows, 'pager' => $m->pager, 'q' => $q, 'status' => $st, 'total' => $m->pager->getTotal(), 'page' => $m->pager->getCurrentPage(), 'perPage' => $perPage]);
     }
 
     public function create()

@@ -21,6 +21,7 @@ $menu = static function (string $href, string $icon, string $label, array $activ
     <meta name="csrf-hash" content="<?= csrf_hash() ?>">
     <meta name="robots" content="noindex,nofollow">
     <title><?= $this->renderSection('title') ?> · <?= esc(app_name()) ?></title>
+    <?= view('partials/pwa_head') ?>
     <script src="<?= asset('js/theme-init.js') ?>"></script>
     <link rel="stylesheet" href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= asset('vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
@@ -77,6 +78,7 @@ $menu = static function (string $href, string $icon, string $label, array $activ
                     <?php if ($alertN > 0): ?><span class="dot-badge"><?= $alertN > 99 ? '99+' : $alertN ?></span><?php endif; ?>
                 </a>
                 <?php endif; ?>
+                <button class="btn btn-icon d-none" id="btnInstall" type="button" title="Pasang aplikasi" aria-label="Pasang aplikasi"><i class="bi bi-download"></i></button>
                 <button class="btn btn-icon" id="themeToggle" type="button" title="Mode gelap / terang" aria-label="Ganti tema"><i class="bi bi-moon-stars"></i></button>
                 <div class="dropdown">
                     <button class="btn btn-icon" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Akun"><i class="bi bi-person-circle fs-5"></i></button>

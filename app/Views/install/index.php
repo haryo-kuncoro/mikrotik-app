@@ -5,6 +5,7 @@
     <meta name="csrf-name" content="<?= csrf_token() ?>"><meta name="csrf-hash" content="<?= csrf_hash() ?>">
     <meta name="robots" content="noindex,nofollow">
     <title>Instalasi · MikroTik Monitor</title>
+    <?= view('partials/pwa_head') ?>
     <script src="<?= asset('js/theme-init.js') ?>"></script>
     <link rel="stylesheet" href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= asset('vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">

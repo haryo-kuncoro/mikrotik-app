@@ -25,6 +25,6 @@
         <?php endforeach; ?>
         <?php if (! $rows): ?><tr><td colspan="5" class="empty"><i class="bi bi-journal"></i>Tidak ada log.</td></tr><?php endif; ?>
         </tbody></table></div>
-    <div class="card-footer"><?= $pager->links('default', 'bootstrap_full') ?></div>
+    <?= view('partials/pagebar', ['pager' => $pager, 'total' => $total, 'page' => $page, 'perPage' => $perPage]) ?>
 </div>
 <?= $this->endSection() ?>

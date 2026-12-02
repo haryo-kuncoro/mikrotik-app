@@ -28,7 +28,7 @@ class Trash extends BaseController
         if ($q !== '') {
             $b->groupStart()->like($cfg['name'], $q)->orLike($cfg['sub'], $q)->groupEnd();
         }
-        $perPage = 10;
+        $perPage = per_page(10);
         $page    = max(1, (int) $this->request->getGet('page'));
         $total   = (clone $b)->countAllResults(false);
         $rows    = $b->orderBy('deleted_at', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
@@ -44,7 +44,7 @@ class Trash extends BaseController
             $counts[$k] = $cb->countAllResults();
         }
 
-        return view('trash/index', ['rows' => $rows, 'pager' => $pager, 'mod' => $mod, 'cfg' => $cfg, 'q' => $q, 'counts' => $counts, 'modules' => self::MODULES]);
+        return view('trash/index', ['rows' => $rows, 'pager' => $pager, 'total' => $total, 'page' => $page, 'perPage' => $perPage, 'mod' => $mod, 'cfg' => $cfg, 'q' => $q, 'counts' => $counts, 'modules' => self::MODULES]);
     }
 
     private function load(): array
