@@ -215,12 +215,12 @@ RouterOS v7 tidak lagi punya `/ip accounting`, jadi trafik per perangkat DHCP/LA
 
 ### Langkah 1 — Siapkan server aplikasi
 1. Pastikan migrasi terbaru sudah dijalankan (Sistem → Migrasi Database). Migrasi `AddTrafficFlow` menambah kolom "IP sumber Traffic Flow" dan tabel peta perangkat.
-2. Jalankan collector untuk uji coba (biarkan terminal terbuka):
+2. Jalankan collector untuk uji coba (biarkan terminal terbuka; sebagai user web, mis. `su -s /bin/bash www -c "php ..."`):
    ```
    php /path/ke/mikrotik-app/spark mikrotik:flow
    ```
    Harus tampil: `Collector Traffic Flow aktif di udp://0.0.0.0:2055 (NetFlow v5)`. Bila gagal membuka port, port 2055 dipakai proses lain: ubah di Sistem → Pengaturan ("Port UDP Traffic Flow") dan jalankan dengan `--port`.
-3. Buka port UDP 2055 **hanya untuk IP router**. Contoh UFW (ganti `203.0.113.10` dengan IP router): `ufw allow from 203.0.113.10 to any port 2055 proto udp`. Jika memakai firewall cloud (security group), buka juga UDP 2055 dari IP router di sana.
+3. Buka port UDP 2055 **inbound saja** dan **hanya untuk IP router** (router hanya mengirim; collector tidak membalas, jadi tidak perlu aturan outbound khusus; pada router, chain `output` bawaan tidak memblokir). Contoh UFW (ganti `203.0.113.10` dengan IP router): `ufw allow from 203.0.113.10 to any port 2055 proto udp`. Jika memakai firewall cloud (security group), buka juga UDP 2055 dari IP router di sana.
 4. Jadikan layanan permanen dengan systemd. Buat `/etc/systemd/system/mikrotik-flow.service`:
    ```
    [Unit]
@@ -238,6 +238,28 @@ RouterOS v7 tidak lagi punya `/ip accounting`, jadi trafik per perangkat DHCP/LA
    WantedBy=multi-user.target
    ```
    lalu `systemctl daemon-reload && systemctl enable --now mikrotik-flow` (cek: `systemctl status mikrotik-flow`). Jalankan ulang layanan bila mengganti port.
+
+> **PENTING — jalankan collector sebagai user web server, bukan root.** Collector menulis file cache ke `writable/cache` (untuk kartu "Perangkat tersibuk") dan file log. Jika dijalankan sebagai `root`, file itu dimiliki root dan **tidak bisa dibaca web server**: status Pengaturan menampilkan "Collector aktif", tetapi dashboard tetap "Belum ada data perangkat". User web server: `www` (aaPanel/Debian: `www-data`, `www`/`nginx`/`apache` di distro lain — cek dengan `ps aux | grep -E "nginx|apache|php-fpm"`).
+
+### Alternatif tanpa systemd: cron penjaga
+Cron tidak menjalankan collector berulang kali; cron hanya **memastikan prosesnya hidup** (jika mati, dinyalakan lagi dalam ≤1 menit). Jadwal tiap 1 menit, **dijalankan sebagai user web** dengan file lock di folder milik user itu (bukan `/tmp`):
+```
+su -s /bin/bash www -c "flock -n /path/ke/mikrotik-app/writable/locks/flow.lock /usr/bin/php /path/ke/mikrotik-app/spark mikrotik:flow >> /path/ke/mikrotik-app/writable/logs/flow.log 2>&1"
+```
+- `flock -n` mencegah dua collector berjalan bersamaan (dua proses akan berebut port UDP).
+- Pakai **path lengkap** ke PHP (`which php`), karena cron sering tidak punya PATH.
+- Lock di `/tmp` bermasalah: jika pernah dibuat root, user `www` mendapat `flock: cannot open lock file ... Permission denied` dan collector tidak pernah mulai. Bersihkan sekali: `rm -f /tmp/mikrotik-flow.lock`.
+- Pastikan folder `writable` dimiliki user web: `chown -R www:www /path/ke/mikrotik-app/writable`.
+
+### Contoh di aaPanel
+PHP CLI aaPanel ada di `/www/server/php/<versi>/bin/php` (mis. PHP 8.3 → `/www/server/php/83/bin/php`; lihat `ls /www/server/php/`).
+- **Supervisor (disarankan):** App Store → *Supervisor* → Add Daemon → Name `mikrotik-flow`; **Run User `www`**; Run Dir `/www/wwwroot/situs-anda`; Start Command `/www/server/php/83/bin/php /www/wwwroot/situs-anda/spark mikrotik:flow`; Processes `1` (jangan lebih). Setelah update aplikasi/ganti port klik *Restart*.
+- **Atau Cron:** Cron → Add Task → Shell Script → tiap 1 menit:
+  ```
+  su -s /bin/bash www -c "flock -n /www/wwwroot/situs-anda/writable/locks/flow.lock /www/server/php/83/bin/php /www/wwwroot/situs-anda/spark mikrotik:flow >> /www/wwwroot/situs-anda/writable/logs/flow.log 2>&1"
+  ```
+- Peringatan `PHP Warning: Module "mbstring" is already loaded` di log hanya karena `php.ini` memuat ekstensi dua kali; tidak berbahaya.
+- Firewall: Security → tambah aturan port `2055` protokol **UDP** (inbound), batasi sumber ke IP router; di VPS cloud buka juga di security group penyedia.
 
 ### Langkah 2 — Atur di aplikasi
 - Sistem → Pengaturan: pastikan **Lacak trafik per perangkat** dan **Terima Traffic Flow** aktif; isi **Peringatan perangkat tinggi** (Mbps) sesuai kebutuhan.
@@ -265,7 +287,11 @@ add dst-address=IP_SERVER port=2055 version=5
 ### Pemecahan masalah
 | Gejala | Penyebab & solusi |
 |---|---|
-| Status "Collector mati" | Proses `mikrotik:flow` tidak berjalan → cek `systemctl status mikrotik-flow`. |
+| Status "Collector mati" | Proses `mikrotik:flow` tidak berjalan → cek `systemctl status mikrotik-flow` / log `writable/logs/flow.log` (path PHP salah, `flock ... Permission denied`, port dipakai proses lain). |
+| "Collector aktif" tetapi dashboard "Belum ada data perangkat" | Collector berjalan sebagai **root** → file `writable/cache/topnow_flow_*` dimiliki root dan tak terbaca web. Cek `ls -l writable/cache \| grep topnow_flow`. Perbaiki: `pkill -f mikrotik:flow`, `rm -f /tmp/mikrotik-flow.lock`, `rm -f writable/cache/topnow_flow_*`, `chown -R www:www writable`, lalu jalankan ulang sebagai user web (lihat bagian cron/Supervisor di atas). |
+| `flock: failed to execute /php` di flow.log | Path PHP di cron tidak lengkap. Pakai path penuh (`/www/server/php/83/bin/php` di aaPanel atau hasil `which php`). |
+| `flock: cannot open lock file ... Permission denied` | Lock dibuat user lain (root). Pakai lock di `writable/locks/flow.lock` dan hapus `/tmp/mikrotik-flow.lock`. |
+| Paket terlihat di `tcpdump` dari **dua IP** berbeda | Router punya lebih dari satu alamat pengirim, atau ada dua router. Setiap IP pengirim harus cocok dengan Host / "IP sumber Traffic Flow" sebuah router; lainnya diabaikan (terlihat sebagai "sumber tak dikenal" di kartu status). |
 | Collector aktif, tidak ada paket | Firewall server/cloud memblokir UDP 2055, `dst-address` salah, atau target belum dibuat. Cek dengan `tcpdump`. |
 | "paket dari sumber tak dikenal" | IP pengirim ≠ Host router (NAT/VPN). Isi "IP sumber Traffic Flow" di Router → Ubah dengan IP yang tertera pada peringatan. |
 | "Versi NetFlow 9/10 tidak didukung" | Ubah target ke `version=5`. |

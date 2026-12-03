@@ -1,4 +1,4 @@
-# MikroTik Monitor v1.4.0
+# MikroTik Monitor v1.4.1
 
 Website pengelolaan & monitoring MikroTik — **CodeIgniter 4.7**, PHP ≥ 8.2, MySQL/MariaDB, Bootstrap 5.3, Bootstrap Icons, SweetAlert2, Chart.js.
 Tema light + navy-blue + orange, glassmorphism ringan (tanpa animasi berat), mode gelap.
@@ -61,3 +61,4 @@ Perintah CLI: `php spark mikrotik:poll [--force] [--loop 55]`. **Disarankan** cr
 - v1.3.0 (hampir realtime): mode `--loop`, interval polling minimal 10 detik, kartu dashboard "Perangkat tersibuk sekarang" (refresh tiap 10 detik), peringatan Telegram/aplikasi bila satu perangkat melewati ambang Mbps (Pengaturan → Peringatan perangkat tinggi, 0 = off). Tidak ada migrasi baru. **Ubah cron** menjadi `... mikrotik:poll --loop 55`.
 - v1.3.1: tata letak dashboard — Status router dipendekkan (gulir bila router banyak); "Perangkat tersibuk sekarang" dan "Interface tersibuk" dipindah di bawahnya, Peringatan & Log berisiko di kolom kanan.
 - v1.4.0: IP Accounting (tidak ada di RouterOS v7) diganti **Traffic Flow**. Collector `php spark mikrotik:flow` (jalankan sebagai layanan systemd) menerima NetFlow v5 lewat UDP dan memberi trafik per perangkat DHCP/LAN hampir realtime; status di Sistem → Pengaturan. Migrasi baru `AddTrafficFlow` wajib dijalankan. Setting lama `device_accounting` tidak dipakai lagi. Langkah konfigurasi lengkap di PANDUAN-MIKROTIK.md → "Traffic Flow".
+- v1.4.1: hanya dokumentasi — PANDUAN-MIKROTIK.md (Traffic Flow) kini mencakup: collector wajib berjalan sebagai user web (bukan root), cron penjaga dengan `flock` di `writable/locks`, contoh aaPanel (Supervisor/Cron), aturan firewall inbound UDP, dan tabel pemecahan masalah tambahan.
