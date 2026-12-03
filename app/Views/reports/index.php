@@ -27,11 +27,13 @@
 <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-trophy text-accent"></i> 10 perangkat dengan trafik tertinggi</span><small class="text-secondary" id="devCount"></small></div>
     <div class="table-responsive"><table class="table table-sm table-hover align-middle text-nowrap mb-0"><thead><tr><th style="width:42px">#</th><th>Perangkat</th><th>Router</th><th>Sumber</th><th class="text-end">Download</th><th class="text-end">Upload</th><th class="text-end">Total</th><th class="text-end">Puncak ↓</th><th class="text-end">Puncak ↑</th><th style="min-width:110px"></th></tr></thead><tbody id="topDev"></tbody></table></div>
     <div class="card-footer small text-secondary">
-        Download = data ke perangkat, upload = data dari perangkat. Puncak = laju rata-rata tertinggi pada satu selang polling (bukan lonjakan sesaat); bernilai – bila belum ada pembacaan berurutan. Sumber: <b>Hotspot</b> dan <b>PPP</b> dibaca langsung dari sesi aktif; <b>DHCP</b> memakai IP Accounting router.
-        <details class="mt-1"><summary class="text-primary" style="cursor:pointer">Cara mengaktifkan pelacakan perangkat DHCP</summary>
-            <div class="mt-2">Jalankan di terminal MikroTik (user API wajib policy <code>write</code>, lihat PANDUAN bagian "Trafik per perangkat"):
-            <pre class="mb-1 p-2 rounded border bg-body-tertiary"><code>/ip accounting set enabled=yes threshold=8192</code></pre>
-            Catatan: trafik yang di-<i>FastTrack</i> tidak tercatat oleh IP Accounting. Perangkat yang tampil di Hotspot/PPP sudah terhitung tanpa pengaturan ini.</div>
+        Download = data ke perangkat, upload = data dari perangkat. Puncak = laju rata-rata tertinggi pada satu jendela pembacaan (bukan lonjakan sesaat); bernilai – bila belum ada pembacaan berurutan.
+        Sumber: <b>Hotspot</b> dan <b>PPP</b> dibaca dari sesi aktif; <b>Flow</b> (perangkat DHCP/LAN lainnya) dari Traffic Flow router.
+        <details class="mt-1"><summary class="text-primary" style="cursor:pointer">Cara mengaktifkan pelacakan perangkat DHCP/LAN (Traffic Flow)</summary>
+            <div class="mt-2">Di terminal MikroTik (RouterOS v7), ganti <code>IP_SERVER</code> dengan alamat server aplikasi:
+            <pre class="mb-1 p-2 rounded border bg-body-tertiary"><code>/ip traffic-flow set enabled=yes interfaces=all cache-entries=16k active-flow-timeout=30s inactive-flow-timeout=15s
+/ip traffic-flow target add dst-address=IP_SERVER port=2055 version=5</code></pre>
+            Lalu jalankan penerima di server: <code>php spark mikrotik:flow</code>. Langkah lengkap + cara verifikasi ada di PANDUAN-MIKROTIK.md (bagian "Traffic Flow") dan status koneksi di Sistem → Pengaturan.</div>
         </details></div>
 </div>
 <div class="row g-3">

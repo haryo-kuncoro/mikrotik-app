@@ -30,7 +30,9 @@ class Settings
         'retention_audit_days'   => '0', // 0 = simpan selamanya
         'retention_devices_days' => '400',
         'track_devices'          => '1',
-        'device_accounting'      => '1', // pakai IP Accounting (jika aktif di router) untuk trafik perangkat DHCP
+        'flow_enabled'           => '1', // terima Traffic Flow (NetFlow v5) dari router
+        'flow_port'              => '2055',
+        'flow_stat'              => '',  // diisi collector (status terakhir), bukan pengaturan
         // Backup
         'backup_auto'            => '1',
         'backup_keep'            => '14',

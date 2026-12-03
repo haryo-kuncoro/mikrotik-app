@@ -205,8 +205,71 @@ login gagal beruntun ke aplikasi, dan backup otomatis gagal. Ada *cooldown* agar
    (ganti `0` dengan nomor aturan `info` pada hasil `print`).
 3. Atau simpan log penting ke tujuan lain (disk/remote) lewat `/system logging action`.
 
-**Mengaktifkan pelacakan perangkat DHCP.**
-- Hotspot dan PPP langsung terlacak tanpa pengaturan tambahan.
-- Untuk DHCP aplikasi memakai *IP Accounting*: `/ip accounting set enabled=yes threshold=8192`. User API wajib grup dengan policy `write` (Opsi B), karena aplikasi menjalankan `snapshot/take`.
-- Keterbatasan: trafik yang di-FastTrack tidak tercatat; hanya trafik yang melewati router.
-- Mematikan fitur: Pengaturan → "Lacak trafik per perangkat" / "Pakai IP Accounting".
+## Traffic Flow — mendeteksi perangkat DHCP/LAN tersibuk (RouterOS v7)
+
+RouterOS v7 tidak lagi punya `/ip accounting`, jadi trafik per perangkat DHCP/LAN diambil lewat **Traffic Flow** (NetFlow). Router mengirim ringkasan "siapa ↔ siapa, berapa byte" lewat UDP ke server aplikasi; proses **collector** di server menerimanya, menghitung laju tiap perangkat, lalu menampilkannya di dashboard ("Perangkat tersibuk"), Laporan (Top 10 + puncak), dan memicu peringatan.
+
+> Hotspot dan PPP **tidak** butuh Traffic Flow (dibaca langsung dari sesi aktif). Traffic Flow dibutuhkan untuk perangkat DHCP/LAN biasa.
+
+**Syarat:** server aplikasi harus bisa menjalankan proses yang hidup terus (VPS / server sendiri). Di shared hosting yang hanya punya cron, bagian ini tidak bisa dipakai.
+
+### Langkah 1 — Siapkan server aplikasi
+1. Pastikan migrasi terbaru sudah dijalankan (Sistem → Migrasi Database). Migrasi `AddTrafficFlow` menambah kolom "IP sumber Traffic Flow" dan tabel peta perangkat.
+2. Jalankan collector untuk uji coba (biarkan terminal terbuka):
+   ```
+   php /path/ke/mikrotik-app/spark mikrotik:flow
+   ```
+   Harus tampil: `Collector Traffic Flow aktif di udp://0.0.0.0:2055 (NetFlow v5)`. Bila gagal membuka port, port 2055 dipakai proses lain: ubah di Sistem → Pengaturan ("Port UDP Traffic Flow") dan jalankan dengan `--port`.
+3. Buka port UDP 2055 **hanya untuk IP router**. Contoh UFW (ganti `203.0.113.10` dengan IP router): `ufw allow from 203.0.113.10 to any port 2055 proto udp`. Jika memakai firewall cloud (security group), buka juga UDP 2055 dari IP router di sana.
+4. Jadikan layanan permanen dengan systemd. Buat `/etc/systemd/system/mikrotik-flow.service`:
+   ```
+   [Unit]
+   Description=MikroTik Monitor - Traffic Flow collector
+   After=network.target
+
+   [Service]
+   User=www-data
+   WorkingDirectory=/var/www/mikrotik-app
+   ExecStart=/usr/bin/php /var/www/mikrotik-app/spark mikrotik:flow
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   lalu `systemctl daemon-reload && systemctl enable --now mikrotik-flow` (cek: `systemctl status mikrotik-flow`). Jalankan ulang layanan bila mengganti port.
+
+### Langkah 2 — Atur di aplikasi
+- Sistem → Pengaturan: pastikan **Lacak trafik per perangkat** dan **Terima Traffic Flow** aktif; isi **Peringatan perangkat tinggi** (Mbps) sesuai kebutuhan.
+- Router → Ubah: kolom **IP sumber Traffic Flow** boleh dikosongkan bila IP yang dipakai aplikasi untuk API (Host) sama dengan IP yang dipakai router mengirim flow. Isi bila berbeda (router di belakang NAT/VPN). Paket dari IP yang tidak dikenal **diabaikan** (itu pengamanan: UDP tidak punya password).
+
+### Langkah 3 — Atur di MikroTik (Winbox → New Terminal)
+Ganti `IP_SERVER` dengan alamat server aplikasi (yang terjangkau dari router):
+```
+/ip traffic-flow
+set enabled=yes interfaces=all cache-entries=16k active-flow-timeout=10s inactive-flow-timeout=10s
+/ip traffic-flow target
+add dst-address=IP_SERVER port=2055 version=5
+```
+- `version=5` wajib (collector hanya mengerti NetFlow v5, IPv4).
+- `active-flow-timeout=10s` membuat download panjang dilaporkan tiap 10 detik, sehingga laju yang tampil halus dan "hampir realtime". Nilai lebih besar (mis. 30s) membuat laju tampil sebagai lonjakan putus-putus.
+- `interfaces=all` aman: aplikasi hanya menghitung flow antara **satu alamat lokal (LAN) dan satu alamat luar**; sisi WAN yang sudah ter-NAT (alamat router) dan trafik LAN↔LAN otomatis diabaikan, jadi tidak terhitung ganda. Jika hanya ingin LAN tertentu, isi `interfaces=bridge1` (atau interface LAN Anda) — untuk PPP gunakan `all`.
+- Bila ingin menentukan IP pengirim flow: tambahkan `src-address=IP_ROUTER` pada target.
+
+### Langkah 4 — Verifikasi (urut)
+1. Di router: `/ip traffic-flow print` → `enabled: yes`; `/ip traffic-flow target print` → ada target ke IP server.
+2. Di server: `tcpdump -n -i any udp port 2055` → tampil paket dari IP router tiap beberapa detik. Tidak ada paket = masalah jaringan/firewall (router→server UDP 2055).
+3. Di aplikasi: Sistem → Pengaturan → kartu **Status Traffic Flow** → "Collector aktif", router Anda terdaftar, "Paket terakhir" beberapa detik lalu, dan jumlah Flow bertambah.
+4. Lakukan unduhan besar dari satu perangkat; dalam ±10–20 detik perangkat itu muncul di dashboard "Perangkat tersibuk". Data harian/puncak muncul di Laporan setelah ±1 menit (ditulis ke database tiap 60 detik).
+
+### Pemecahan masalah
+| Gejala | Penyebab & solusi |
+|---|---|
+| Status "Collector mati" | Proses `mikrotik:flow` tidak berjalan → cek `systemctl status mikrotik-flow`. |
+| Collector aktif, tidak ada paket | Firewall server/cloud memblokir UDP 2055, `dst-address` salah, atau target belum dibuat. Cek dengan `tcpdump`. |
+| "paket dari sumber tak dikenal" | IP pengirim ≠ Host router (NAT/VPN). Isi "IP sumber Traffic Flow" di Router → Ubah dengan IP yang tertera pada peringatan. |
+| "Versi NetFlow 9/10 tidak didukung" | Ubah target ke `version=5`. |
+| Perangkat tidak muncul / angka terlalu kecil | Trafik yang di-FastTrack kemungkinan tidak dilaporkan penuh oleh Traffic Flow: coba nonaktifkan sementara aturan fasttrack di `/ip firewall filter` untuk membuktikan. Pastikan `interfaces` mencakup interface LAN. |
+| Perangkat tampil sebagai IP (bukan nama) | Perangkat tidak punya lease DHCP/sesi hotspot/PPP; peta nama diperbarui tiap 60 detik dari lease DHCP. |
+
+Yang dihitung: hanya trafik antara perangkat LAN (alamat privat atau terdaftar di DHCP/hotspot/PPP) dan alamat luar (internet). Trafik antar-perangkat LAN dan trafik ke/dari alamat router sendiri tidak dihitung.

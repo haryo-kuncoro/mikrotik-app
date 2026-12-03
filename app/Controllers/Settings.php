@@ -15,7 +15,10 @@ class Settings extends BaseController
         $all['turnstile_secret_set'] = $all['turnstile_secret'] !== '';
         unset($all['telegram_token'], $all['turnstile_secret']);
 
-        return view('system/settings', ['s' => $all, 'cronToken' => S::cronToken(), 'cronUrl' => base_url('cron/poll') . '?token=' . S::cronToken(), 'cronCmd' => 'php ' . ROOTPATH . 'spark mikrotik:poll --loop 55']);
+        $all['flow_stat'] = json_decode((string) $all['flow_stat'], true) ?: null;
+        $routers = db_connect()->table('routers')->select('id,nama')->where('deleted_at', null)->get()->getResultArray();
+
+        return view('system/settings', ['routers' => array_column($routers, 'nama', 'id'), 's' => $all, 'cronToken' => S::cronToken(), 'cronUrl' => base_url('cron/poll') . '?token=' . S::cronToken(), 'cronCmd' => 'php ' . ROOTPATH . 'spark mikrotik:poll --loop 55']);
     }
 
     public function save()
@@ -30,6 +33,7 @@ class Settings extends BaseController
             'thr_traffic_min_mbps'   => 'required|decimal|greater_than_equal_to[0]',
             'thr_failed_login'       => 'required|is_natural|less_than_equal_to[1000]',
             'thr_device_mbps'        => 'required|decimal|greater_than_equal_to[0]',
+            'flow_port'              => 'required|is_natural_no_zero|less_than_equal_to[65535]',
             'alert_cooldown'         => 'required|is_natural_no_zero|less_than_equal_to[1440]',
             'risky_keywords'         => 'permit_empty|max_length[1000]',
             'retention_samples_days' => 'required|is_natural_no_zero|less_than_equal_to[3650]',
@@ -63,7 +67,7 @@ class Settings extends BaseController
             return $this->fail('Mode Turnstile membutuhkan Site key dan Secret key.', 'sistem/pengaturan', true);
         }
 
-        $keys = ['app_name', 'thr_cpu', 'thr_cpu_samples', 'thr_mem', 'thr_traffic_factor', 'thr_traffic_min_mbps', 'thr_failed_login', 'thr_device_mbps', 'alert_cooldown', 'risky_keywords',
+        $keys = ['app_name', 'thr_cpu', 'thr_cpu_samples', 'thr_mem', 'thr_traffic_factor', 'thr_traffic_min_mbps', 'thr_failed_login', 'thr_device_mbps', 'flow_port', 'alert_cooldown', 'risky_keywords',
             'retention_samples_days', 'retention_logs_days', 'retention_alerts_days', 'retention_audit_days', 'retention_devices_days', 'backup_keep', 'login_max_attempts', 'login_lock_minutes',
             'captcha_mode', 'turnstile_site', 'telegram_chat_ids'];
         $old = S::all();
@@ -75,7 +79,7 @@ class Settings extends BaseController
             }
             S::set($k, $v);
         }
-        foreach (['telegram_enabled', 'backup_auto', 'track_devices', 'device_accounting'] as $k) {
+        foreach (['telegram_enabled', 'backup_auto', 'track_devices', 'flow_enabled'] as $k) {
             $v = $p->getPost($k) ? '1' : '0';
             if ($old[$k] !== $v) {
                 $new[$k] = $v;

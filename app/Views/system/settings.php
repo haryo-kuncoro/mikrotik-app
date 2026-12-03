@@ -39,6 +39,30 @@
         <p class="small text-secondary mt-2 mb-0">Token ini rahasia. Mengubah token membuat URL lama tidak berlaku.</p>
     </div></div>
 
+    <?php $fs = $s['flow_stat']; $alive = $fs && (time() - (int) $fs['at']) < 40; ?>
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-broadcast text-accent"></i> Status Traffic Flow (perangkat DHCP/LAN)
+        <span class="ms-auto badge <?= $alive ? 'badge-soft-success' : 'badge-soft-danger' ?>"><?= $alive ? 'Collector aktif' : 'Collector mati' ?></span></div><div class="card-body small">
+        <?php if (! $alive): ?>
+            <p class="mb-2">Proses penerima belum berjalan. Jalankan di server (lihat PANDUAN-MIKROTIK.md bagian "Traffic Flow"):</p>
+            <div class="code-block mb-2">php <?= esc(ROOTPATH) ?>spark mikrotik:flow</div>
+        <?php endif; ?>
+        <?php if ($fs && $fs['routers']): ?>
+            <table class="table table-sm mb-2"><thead><tr><th>Router</th><th>Paket terakhir</th><th class="text-end">Paket</th><th class="text-end">Flow</th></tr></thead><tbody>
+            <?php foreach ($fs['routers'] as $rid => $r): ?>
+                <tr><td><?= esc($routers[$rid] ?? '#' . $rid) ?></td>
+                    <td><?= time() - (int) $r['last_at'] < 90 ? '<span class="text-success">' . (time() - (int) $r['last_at']) . ' dtk lalu</span>' : '<span class="text-danger">' . (time() - (int) $r['last_at']) . ' dtk lalu</span>' ?>
+                        <?php if ((int) $r['version'] !== 5): ?><br><span class="text-danger">Versi NetFlow <?= (int) $r['version'] ?> tidak didukung — atur <code>version=5</code> di router.</span><?php endif; ?></td>
+                    <td class="text-end"><?= number_format((int) $r['packets']) ?></td><td class="text-end"><?= number_format((int) $r['flows']) ?></td></tr>
+            <?php endforeach; ?>
+            </tbody></table>
+        <?php elseif ($alive): ?>
+            <p class="mb-2 text-warning">Collector aktif tetapi belum menerima paket dari router mana pun. Periksa konfigurasi <code>/ip traffic-flow</code> dan firewall.</p>
+        <?php endif; ?>
+        <?php if ($fs && (int) $fs['rejected'] > 0): ?>
+            <p class="mb-0 text-warning">Ada <?= number_format((int) $fs['rejected']) ?> paket dari sumber tak dikenal (terakhir: <code><?= esc($fs['last_rejected']) ?></code>) yang diabaikan. Jika itu router Anda, isi kolom "IP sumber Traffic Flow" di menu Router → Ubah.</p>
+        <?php endif; ?>
+    </div></div>
+
     <div class="card mb-3"><div class="card-header"><i class="bi bi-shield-lock text-accent"></i> Keamanan login</div><div class="card-body"><div class="row g-3">
         <div class="col-6"><label class="form-label">Maks. percobaan gagal</label><input class="form-control" type="number" name="login_max_attempts" value="<?= esc($o('login_max_attempts')) ?>" min="3" max="50" required></div>
         <div class="col-6"><label class="form-label">Durasi blokir (menit)</label><input class="form-control" type="number" name="login_lock_minutes" value="<?= esc($o('login_lock_minutes')) ?>" min="1" max="1440" required></div>
@@ -57,8 +81,9 @@
         <div class="col-6"><label class="form-label">Simpan trafik per perangkat (hari)</label><input class="form-control" type="number" name="retention_devices_days" value="<?= esc($o('retention_devices_days')) ?>" min="1" required></div>
         <div class="col-6 d-flex flex-column justify-content-center gap-1">
             <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="td" name="track_devices" value="1" <?= $o('track_devices') === '1' ? 'checked' : '' ?>><label class="form-check-label" for="td">Lacak trafik per perangkat</label></div>
-            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="da" name="device_accounting" value="1" <?= $o('device_accounting') === '1' ? 'checked' : '' ?>><label class="form-check-label" for="da">Pakai IP Accounting untuk perangkat DHCP</label></div>
+            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="fe" name="flow_enabled" value="1" <?= $o('flow_enabled') === '1' ? 'checked' : '' ?>><label class="form-check-label" for="fe">Terima Traffic Flow (perangkat DHCP/LAN)</label></div>
         </div>
+        <div class="col-6"><label class="form-label">Port UDP Traffic Flow</label><input class="form-control" type="number" name="flow_port" value="<?= esc($o('flow_port')) ?>" min="1" max="65535" required><div class="form-text">Berubah setelah proses <code>mikrotik:flow</code> dijalankan ulang.</div></div>
         <div class="col-12 small text-secondary">Rekap trafik per jam untuk laporan harian/mingguan/bulanan/tahunan <strong>disimpan permanen</strong> dan tidak terpengaruh pengaturan di atas.</div>
         <div class="col-6 d-flex align-items-center"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="ba" name="backup_auto" value="1" <?= $o('backup_auto') === '1' ? 'checked' : '' ?>><label class="form-check-label" for="ba">Backup otomatis harian</label></div></div>
         <div class="col-6"><label class="form-label">Jumlah backup otomatis disimpan</label><input class="form-control" type="number" name="backup_keep" value="<?= esc($o('backup_keep')) ?>" min="1" required></div>

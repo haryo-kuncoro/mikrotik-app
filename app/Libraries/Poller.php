@@ -120,7 +120,7 @@ class Poller
                     log_message('warning', 'Log router #' . $rid . ' tidak terbaca: ' . $e->getMessage());
                 }
             }
-            $devRaw = Settings::bool('track_devices') ? $this->fetchDevices($api) : null;
+            $devRaw = Settings::bool('track_devices') ? $this->fetchDevices($api, $rid) : null;
             if ($this->keepOpen) {
                 $this->conns[$rid] = $api;
             } else {
@@ -268,14 +268,14 @@ class Poller
     }
 
     /**
-     * Ambil data perangkat dari router (read-only kecuali snapshot IP Accounting).
+     * Ambil data perangkat dari router (hanya baca).
      * Tiap bagian opsional: bila fitur tidak ada/tidak diizinkan, bagian itu null.
      *
      * @return array<string,mixed>
      */
-    private function fetchDevices(RouterOSClient $api): array
+    private function fetchDevices(RouterOSClient $api, int $rid): array
     {
-        $out = ['hotspot' => null, 'ppp' => null, 'leases' => null, 'acct' => null];
+        $out = ['hotspot' => null, 'ppp' => null, 'leases' => null, 'addrs' => null];
         $try = static function (callable $fn) {
             try {
                 return $fn();
@@ -286,17 +286,11 @@ class Poller
         $out['hotspot'] = $try(fn () => array_slice($api->comm('/ip/hotspot/active/print', ['.proplist' => '.id,user,address,mac-address,bytes-in,bytes-out']), 0, 5000));
         $out['ppp']     = $try(fn () => array_slice($api->comm('/ppp/active/print', ['.proplist' => 'name,service,address,caller-id']), 0, 5000));
 
-        if (Settings::bool('device_accounting')) {
-            $on = $try(fn () => ($api->comm('/ip/accounting/print')[0]['enabled'] ?? 'false') === 'true');
-            if ($on) {
-                $out['leases'] = $try(fn () => array_slice($api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name'], ['?status=bound']), 0, 5000));
-                // "take" menyalin tabel akumulasi ke snapshot lalu mengosongkannya → isi snapshot = trafik sejak polling sebelumnya
-                $out['acct'] = $try(function () use ($api) {
-                    $api->comm('/ip/accounting/snapshot/take');
-
-                    return array_slice($api->comm('/ip/accounting/snapshot/print', ['.proplist' => 'src-address,dst-address,bytes']), 0, 20000);
-                });
-            }
+        // Peta IP→perangkat untuk Traffic Flow (cukup tiap 60 detik; lease bisa ribuan baris)
+        if (Settings::bool('flow_enabled') && cache()->get('devmap_sync_' . $rid) === null) {
+            $out['leases'] = $try(fn () => array_slice($api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name'], ['?status=bound']), 0, 5000));
+            $out['addrs']  = $try(fn () => $api->comm('/ip/address/print', ['.proplist' => 'address']));
+            $out['map_due'] = true;
         }
 
         return $out;
@@ -396,34 +390,12 @@ class Poller
             }
         }
 
-        // ---- DHCP via IP Accounting: bytes antar pasangan alamat sejak snapshot sebelumnya ----
-        if (is_array($raw['acct']) && is_array($raw['leases'])) {
-            $map = [];
-            foreach ($raw['leases'] as $l) {
-                $ip = (string) ($l['address'] ?? '');
-                if ($ip !== '') {
-                    $map[$ip] = ['mac' => strtoupper((string) ($l['mac-address'] ?? '')), 'host' => (string) ($l['host-name'] ?? '')];
-                }
-            }
-            $dn = [];
-            $up = [];
-            foreach ($raw['acct'] as $row) {
-                $b = (int) ($row['bytes'] ?? 0);
-                if (isset($map[$row['dst-address'] ?? ''])) {
-                    $dn[$row['dst-address']] = ($dn[$row['dst-address']] ?? 0) + $b;
-                }
-                if (isset($map[$row['src-address'] ?? ''])) {
-                    $up[$row['src-address']] = ($up[$row['src-address']] ?? 0) + $b;
-                }
-            }
-            foreach (array_unique(array_merge(array_keys($dn), array_keys($up))) as $ip) {
-                $m   = $map[$ip];
-                $key = $isMac($m['mac']) ? strtolower($m['mac']) : 'i:' . $ip;
-                $add('dhcp', $key, $m['host'], $ip, $isMac($m['mac']) ? $m['mac'] : '', $dn[$ip] ?? 0, $up[$ip] ?? 0, $bps($dn[$ip] ?? 0, true), $bps($up[$ip] ?? 0, true));
-            }
-        }
+        DeviceLive::publish($rid, (string) ($raw['router_name'] ?? ''), $acc, 'topnow_' . $rid);
 
-        $this->liveDevices($rid, $acc, (string) ($raw['router_name'] ?? ''));
+        if (! empty($raw['map_due'])) {
+            DeviceMap::sync($rid, $raw);
+            cache()->save('devmap_sync_' . $rid, 1, 60);
+        }
 
         $db->transStart();
         foreach ($acc as $a) {
@@ -448,44 +420,6 @@ class Poller
             }
         }
         $db->transComplete();
-    }
-
-    /**
-     * Simpan "perangkat tersibuk saat ini" (cache singkat untuk dashboard) dan kirim peringatan
-     * bila laju perangkat melewati ambang.
-     *
-     * @param array<string,array<string,mixed>> $acc
-     */
-    private function liveDevices(int $rid, array $acc, string $routerName): void
-    {
-        $best = [];
-        foreach ($acc as $a) {
-            if ($a['pd'] <= 0 && $a['pu'] <= 0) {
-                continue;
-            }
-            $k = $a['dev_key'];
-            if (! isset($best[$k]) || ($a['pd'] + $a['pu']) > ($best[$k]['pd'] + $best[$k]['pu'])) {
-                $best[$k] = $a;
-            }
-        }
-        $list = array_values($best);
-        usort($list, static fn ($x, $y) => ($y['pd'] + $y['pu']) <=> ($x['pd'] + $x['pu']));
-        $list = array_slice($list, 0, 10);
-        cache()->save('topnow_' . $rid, ['at' => time(), 'rows' => array_map(static fn ($a) => [
-            'name' => $a['name'], 'ip' => $a['ip'], 'mac' => $a['mac'], 'source' => $a['source'], 'down_bps' => $a['pd'], 'up_bps' => $a['pu'],
-        ], $list)], 600);
-
-        $thr = Settings::float('thr_device_mbps', 0) * 1_000_000;
-        if ($thr <= 0) {
-            return;
-        }
-        $hot = array_values(array_filter($list, static fn ($a) => max($a['pd'], $a['pu']) >= $thr));
-        if ($hot) {
-            $lines = array_map(static fn ($a) => ($a['name'] !== '' ? $a['name'] : ($a['ip'] ?: $a['mac'])) . ($a['ip'] ? ' (' . $a['ip'] . ')' : '')
-                . ' ↓ ' . round($a['pd'] / 1e6, 1) . ' Mbps / ↑ ' . round($a['pu'] / 1e6, 1) . ' Mbps', array_slice($hot, 0, 3));
-            AlertManager::raise($rid, 'device_high', 'warning', 'Perangkat dengan trafik tinggi (' . count($hot) . ')',
-                "Laju ≥ " . Settings::get('thr_device_mbps') . " Mbps pada polling terakhir:\n" . implode("\n", $lines), null, $routerName !== '' ? $routerName : null);
-        }
     }
 
     private function optionalCount(RouterOSClient $api, string $path, array $queries = []): int

@@ -62,6 +62,7 @@ class Routers extends BaseController
             'api_password'  => $isNew ? 'required|max_length[200]' : 'permit_empty|max_length[200]',
             'poll_interval' => 'required|is_natural_no_zero|greater_than_equal_to[10]|less_than_equal_to[3600]',
             'wan_interface' => 'permit_empty|max_length[60]',
+            'flow_ip'       => 'permit_empty|valid_ip',
             'lokasi'        => 'permit_empty|max_length[150]',
             'catatan'       => 'permit_empty|max_length[1000]',
         ];
@@ -90,6 +91,7 @@ class Routers extends BaseController
             'ssl_verify'    => $p->getPost('ssl_verify') ? 1 : 0,
             'poll_interval' => (int) $p->getPost('poll_interval'),
             'wan_interface' => trim((string) $p->getPost('wan_interface')) ?: null,
+            'flow_ip'       => trim((string) $p->getPost('flow_ip')) ?: null,
             'lokasi'        => trim((string) $p->getPost('lokasi')) ?: null,
             'catatan'       => trim((string) $p->getPost('catatan')) ?: null,
             'is_active'     => $p->getPost('is_active') ? 1 : 0,

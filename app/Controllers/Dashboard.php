@@ -31,21 +31,30 @@ class Dashboard extends BaseController
         return $this->json($data);
     }
 
-    /** Perangkat dengan laju tertinggi pada polling terakhir (dari cache yang diisi Poller). */
+    /** Perangkat dengan laju tertinggi saat ini (cache dari Poller untuk hotspot/PPP dan dari collector Traffic Flow). */
     private function topNow(array $routers): array
     {
-        $all = [];
-        $age = null;
+        $best = [];
+        $age  = null;
         foreach ($routers as $r) {
-            $c = $r['status'] === 'online' ? cache()->get('topnow_' . $r['id']) : null;
-            if (! $c || time() - $c['at'] > 300) {
+            if ($r['status'] !== 'online') {
                 continue;
             }
-            $age = $age === null ? time() - $c['at'] : min($age, time() - $c['at']);
-            foreach ($c['rows'] as $row) {
-                $all[] = $row + ['nama' => $r['nama']];
+            foreach (['topnow_', 'topnow_flow_'] as $prefix) {
+                $c = cache()->get($prefix . $r['id']);
+                if (! $c || time() - $c['at'] > 120) {
+                    continue;
+                }
+                $age = $age === null ? time() - $c['at'] : min($age, time() - $c['at']);
+                foreach ($c['rows'] as $row) {
+                    $k = $r['id'] . '|' . ($row['mac'] ?: ($row['ip'] ?: $row['name']));
+                    if (! isset($best[$k]) || ($row['down_bps'] + $row['up_bps']) > ($best[$k]['down_bps'] + $best[$k]['up_bps'])) {
+                        $best[$k] = $row + ['nama' => $r['nama']];
+                    }
+                }
             }
         }
+        $all = array_values($best);
         usort($all, static fn ($a, $b) => ($b['down_bps'] + $b['up_bps']) <=> ($a['down_bps'] + $a['up_bps']));
 
         return ['age' => $age, 'rows' => array_slice($all, 0, 5)];
