@@ -11,6 +11,29 @@ class Poller
     /** Tipe interface fisik: dihitung sebagai "total trafik" jika WAN tidak ditentukan (menghindari hitung ganda bridge/vlan). */
     private const PHYSICAL = ['ether', 'sfp', 'sfp-sfpplus', 'qsfpplus', 'wlan', 'wifi', 'lte', 'combo', 'cap'];
     private const GAP_LIMIT = 1800; // detik; selisih polling lebih besar dianggap celah data
+    private const LOG_EVERY = 60;   // mode loop: log router dibaca paling sering tiap 60 detik (berat, tidak perlu tiap siklus)
+
+    /** Mode loop: koneksi API dipertahankan antar siklus (1 login per proses, bukan per polling). */
+    private bool $keepOpen = false;
+
+    /** @var array<int,RouterOSClient> */
+    private array $conns = [];
+
+    /** @var array<int,int> */
+    private array $logAt = [];
+
+    public function keepOpen(bool $on = true): void
+    {
+        $this->keepOpen = $on;
+    }
+
+    public function closeAll(): void
+    {
+        foreach ($this->conns as $c) {
+            $c->close();
+        }
+        $this->conns = [];
+    }
 
     /** @return array{polled:int, ok:int, failed:int, skipped:int, locked:bool} */
     public function pollAll(bool $force = false): array
@@ -39,8 +62,8 @@ class Poller
         try {
             $routers = db_connect()->table('routers')->where('deleted_at', null)->where('is_active', 1)->get()->getResultArray();
             foreach ($routers as $r) {
-                $interval = max(30, (int) $r['poll_interval']);
-                if (! $force && $r['last_poll'] !== null && (time() - strtotime($r['last_poll'])) < $interval - 5) {
+                $interval = max(10, (int) $r['poll_interval']);
+                if (! $force && $r['last_poll'] !== null && (time() - strtotime($r['last_poll'])) < $interval - min(5, intdiv($interval, 5))) {
                     $summary['skipped']++;
                     continue;
                 }
@@ -64,9 +87,16 @@ class Poller
         $now = date('Y-m-d H:i:s');
         $rid = (int) $r['id'];
 
-        try {
-            $api = new RouterOSClient($r['host'], (int) $r['port'], (bool) $r['use_ssl'], (bool) $r['ssl_verify'], 5);
-            $api->connect($r['api_username'], Crypt::decrypt($r['api_password']));
+        $attempt = 0;
+        while (true) {
+            try {
+            $reused = $this->keepOpen && isset($this->conns[$rid]);
+            if ($reused) {
+                $api = $this->conns[$rid];
+            } else {
+                $api = new RouterOSClient($r['host'], (int) $r['port'], (bool) $r['use_ssl'], (bool) $r['ssl_verify'], 5);
+                $api->connect($r['api_username'], Crypt::decrypt($r['api_password']));
+            }
 
             $res   = $api->comm('/system/resource/print')[0] ?? [];
             $ident = $api->comm('/system/identity/print')[0]['name'] ?? ($r['identity'] ?? '');
@@ -79,14 +109,35 @@ class Poller
 
             $logs = [];
             try {
+                if ($this->keepOpen && isset($this->logAt[$rid]) && time() - $this->logAt[$rid] < self::LOG_EVERY) {
+                    throw new RouterOSException('lewati');
+                }
+                $this->logAt[$rid] = time();
                 $logs = $api->comm('/log/print', ['.proplist' => 'time,topics,message']);
                 $logs = array_slice($logs, -300);
             } catch (RouterOSException $e) {
-                log_message('warning', 'Log router #' . $rid . ' tidak terbaca: ' . $e->getMessage());
+                if ($e->getMessage() !== 'lewati') {
+                    log_message('warning', 'Log router #' . $rid . ' tidak terbaca: ' . $e->getMessage());
+                }
             }
-            $api->close();
-        } catch (RouterOSException $e) {
-            return $this->handleFailure($r, $e->getMessage(), $now);
+            $devRaw = Settings::bool('track_devices') ? $this->fetchDevices($api) : null;
+            if ($this->keepOpen) {
+                $this->conns[$rid] = $api;
+            } else {
+                $api->close();
+            }
+            break;
+            } catch (RouterOSException $e) {
+                unset($this->conns[$rid]);
+                if (isset($api)) {
+                    $api->close();
+                }
+                if (! empty($reused) && $attempt++ === 0) {
+                    continue; // koneksi lama mungkin sudah ditutup router: coba sekali dengan koneksi baru
+                }
+
+                return $this->handleFailure($r, $e->getMessage(), $now);
+            }
         }
 
         // ---- Metrik sistem ----
@@ -170,6 +221,15 @@ class Poller
             $db->table('traffic_samples')->insertBatch($samples);
         }
 
+        if ($devRaw !== null) {
+            try {
+                $devRaw['router_name'] = (string) $r['nama'];
+                $this->storeDevices($rid, $devRaw, $ifaces, $now, $r['last_poll'] ?? null);
+            } catch (\Throwable $e) {
+                log_message('warning', 'Trafik perangkat router #' . $rid . ' gagal disimpan: ' . $e->getMessage());
+            }
+        }
+
         $db->table('router_metrics')->insert([
             'router_id' => $rid, 'cpu_load' => $cpu, 'mem_used' => $memUsed, 'mem_total' => $memTotal,
             'active_hotspot' => $hotspot, 'active_ppp' => $ppp, 'dhcp_leases' => $dhcp,
@@ -183,7 +243,7 @@ class Poller
         ], ['cpu_sum', 'mem_sum', 'users_sum', 'dhcp_sum', 'samples'], ['cpu_max', 'mem_max', 'users_max', 'dhcp_max']);
 
         // ---- Log router ----
-        [$newLogs, $newRisky, $riskyMsgs, $hasCritical] = $this->storeLogs($rid, $logs, $now);
+        [$newLogs, $newRisky, $riskyMsgs, $hasCritical] = $this->storeLogs($rid, $logs, $now, (string) $r['api_username']);
 
         // ---- Status router ----
         $wasDown = ($r['status'] === 'offline') || ((int) $r['fail_count'] >= 2);
@@ -207,6 +267,227 @@ class Poller
         ];
     }
 
+    /**
+     * Ambil data perangkat dari router (read-only kecuali snapshot IP Accounting).
+     * Tiap bagian opsional: bila fitur tidak ada/tidak diizinkan, bagian itu null.
+     *
+     * @return array<string,mixed>
+     */
+    private function fetchDevices(RouterOSClient $api): array
+    {
+        $out = ['hotspot' => null, 'ppp' => null, 'leases' => null, 'acct' => null];
+        $try = static function (callable $fn) {
+            try {
+                return $fn();
+            } catch (RouterOSException $e) {
+                return null;
+            }
+        };
+        $out['hotspot'] = $try(fn () => array_slice($api->comm('/ip/hotspot/active/print', ['.proplist' => '.id,user,address,mac-address,bytes-in,bytes-out']), 0, 5000));
+        $out['ppp']     = $try(fn () => array_slice($api->comm('/ppp/active/print', ['.proplist' => 'name,service,address,caller-id']), 0, 5000));
+
+        if (Settings::bool('device_accounting')) {
+            $on = $try(fn () => ($api->comm('/ip/accounting/print')[0]['enabled'] ?? 'false') === 'true');
+            if ($on) {
+                $out['leases'] = $try(fn () => array_slice($api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name'], ['?status=bound']), 0, 5000));
+                // "take" menyalin tabel akumulasi ke snapshot lalu mengosongkannya → isi snapshot = trafik sejak polling sebelumnya
+                $out['acct'] = $try(function () use ($api) {
+                    $api->comm('/ip/accounting/snapshot/take');
+
+                    return array_slice($api->comm('/ip/accounting/snapshot/print', ['.proplist' => 'src-address,dst-address,bytes']), 0, 20000);
+                });
+            }
+        }
+
+        return $out;
+    }
+
+    /** @param array<string,mixed> $raw */
+    private function storeDevices(int $rid, array $raw, array $ifaces, string $now, ?string $lastPoll = null): void
+    {
+        $db  = db_connect();
+        $day = substr($now, 0, 10);
+        // Selang sejak polling sebelumnya (untuk laju puncak); 0 = tidak valid (pertama kali / ada celah data)
+        $elapsed = $lastPoll ? time() - strtotime($lastPoll) : 0;
+        if ($elapsed < 1 || $elapsed > self::GAP_LIMIT) {
+            $elapsed = 0;
+        }
+        $bps = static fn (int $bytes, bool $valid): int => ($valid && $elapsed > 0) ? (int) round($bytes * 8 / $elapsed) : 0;
+
+        $prev = [];
+        foreach ($db->table('device_state')->where('router_id', $rid)->get()->getResultArray() as $p) {
+            $prev[$p['kind'] . '|' . $p['ref']] = $p;
+        }
+        $kindKnown = [];
+        foreach ($prev as $k => $_) {
+            $kindKnown[explode('|', $k, 2)[0]] = true;
+        }
+
+        $acc   = []; // source|dev_key => data
+        $state = []; // kind => [ref => [in,out]]
+        $add   = static function (string $source, string $key, string $name, string $ip, string $mac, int $down, int $up, int $pd = 0, int $pu = 0) use (&$acc): void {
+            if ($down <= 0 && $up <= 0) {
+                return;
+            }
+            $k = $source . '|' . $key;
+            if (! isset($acc[$k])) {
+                $acc[$k] = ['source' => $source, 'dev_key' => $key, 'name' => $name, 'ip' => $ip, 'mac' => $mac, 'down' => 0, 'up' => 0, 'pd' => 0, 'pu' => 0];
+            }
+            $acc[$k]['down'] += $down;
+            $acc[$k]['up']   += $up;
+            $acc[$k]['pd']    = max($acc[$k]['pd'], $pd);
+            $acc[$k]['pu']    = max($acc[$k]['pu'], $pu);
+        };
+        $delta = static function (array $prev, string $kind, string $ref, int $cur, int $kindKnownFlag, string $col) : int {
+            $pk = $kind . '|' . $ref;
+            if (isset($prev[$pk])) {
+                $old = (int) $prev[$pk][$col];
+
+                return $cur >= $old ? $cur - $old : $cur; // sesi/counter di-reset
+            }
+
+            return $kindKnownFlag ? $cur : 0; // sesi baru → hitung semua; pertama kali dilihat → hanya baseline
+        };
+        $isMac = static fn (string $m) => (bool) preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i', $m);
+
+        // ---- Hotspot: bytes-in = dari pengguna (upload), bytes-out = ke pengguna (download) ----
+        if (is_array($raw['hotspot'])) {
+            $known = isset($kindKnown['hotspot']) ? 1 : 0;
+            foreach ($raw['hotspot'] as $h) {
+                $ref = (string) ($h['.id'] ?? '');
+                if ($ref === '') {
+                    continue;
+                }
+                $in  = (int) ($h['bytes-in'] ?? 0);
+                $out = (int) ($h['bytes-out'] ?? 0);
+                $state['hotspot'][$ref] = [$in, $out];
+                $mac = strtoupper((string) ($h['mac-address'] ?? ''));
+                $key = $isMac($mac) ? strtolower($mac) : 'u:' . ($h['user'] ?? $ref);
+                $dd = $delta($prev, 'hotspot', $ref, $out, $known, 'out_byte');
+                $du = $delta($prev, 'hotspot', $ref, $in, $known, 'in_byte');
+                $ok = isset($prev['hotspot|' . $ref]); // sesi baru: selang tidak diketahui, jangan hitung puncak
+                $add('hotspot', $key, (string) ($h['user'] ?? ''), (string) ($h['address'] ?? ''), $isMac($mac) ? $mac : '', $dd, $du, $bps($dd, $ok), $bps($du, $ok));
+            }
+        }
+
+        // ---- PPP: counter dari interface dinamis <service-nama>; rx = dari pelanggan (upload), tx = ke pelanggan (download) ----
+        if (is_array($raw['ppp'])) {
+            $known = isset($kindKnown['ppp']) ? 1 : 0;
+            $byName = [];
+            foreach ($ifaces as $i) {
+                $byName[(string) ($i['name'] ?? '')] = $i;
+            }
+            foreach ($raw['ppp'] as $a) {
+                $name = (string) ($a['name'] ?? '');
+                $svc  = (string) ($a['service'] ?? '');
+                $if   = $byName['<' . $svc . '-' . $name . '>'] ?? ($byName[$name] ?? null);
+                if ($name === '' || $if === null) {
+                    continue;
+                }
+                $ref = $name;
+                $in  = (int) ($if['rx-byte'] ?? 0);
+                $out = (int) ($if['tx-byte'] ?? 0);
+                $state['ppp'][$ref] = [$in, $out];
+                $cid = strtoupper((string) ($a['caller-id'] ?? ''));
+                $dd = $delta($prev, 'ppp', $ref, $out, $known, 'out_byte');
+                $du = $delta($prev, 'ppp', $ref, $in, $known, 'in_byte');
+                $ok = isset($prev['ppp|' . $ref]);
+                $add('ppp', 'p:' . $name, $name, (string) ($a['address'] ?? ''), $isMac($cid) ? $cid : '', $dd, $du, $bps($dd, $ok), $bps($du, $ok));
+            }
+        }
+
+        // ---- DHCP via IP Accounting: bytes antar pasangan alamat sejak snapshot sebelumnya ----
+        if (is_array($raw['acct']) && is_array($raw['leases'])) {
+            $map = [];
+            foreach ($raw['leases'] as $l) {
+                $ip = (string) ($l['address'] ?? '');
+                if ($ip !== '') {
+                    $map[$ip] = ['mac' => strtoupper((string) ($l['mac-address'] ?? '')), 'host' => (string) ($l['host-name'] ?? '')];
+                }
+            }
+            $dn = [];
+            $up = [];
+            foreach ($raw['acct'] as $row) {
+                $b = (int) ($row['bytes'] ?? 0);
+                if (isset($map[$row['dst-address'] ?? ''])) {
+                    $dn[$row['dst-address']] = ($dn[$row['dst-address']] ?? 0) + $b;
+                }
+                if (isset($map[$row['src-address'] ?? ''])) {
+                    $up[$row['src-address']] = ($up[$row['src-address']] ?? 0) + $b;
+                }
+            }
+            foreach (array_unique(array_merge(array_keys($dn), array_keys($up))) as $ip) {
+                $m   = $map[$ip];
+                $key = $isMac($m['mac']) ? strtolower($m['mac']) : 'i:' . $ip;
+                $add('dhcp', $key, $m['host'], $ip, $isMac($m['mac']) ? $m['mac'] : '', $dn[$ip] ?? 0, $up[$ip] ?? 0, $bps($dn[$ip] ?? 0, true), $bps($up[$ip] ?? 0, true));
+            }
+        }
+
+        $this->liveDevices($rid, $acc, (string) ($raw['router_name'] ?? ''));
+
+        $db->transStart();
+        foreach ($acc as $a) {
+            DbUtil::upsert('device_traffic_daily', ['router_id', 'day', 'dev_key', 'source'], [
+                'router_id' => $rid, 'day' => $day, 'dev_key' => mb_substr($a['dev_key'], 0, 80), 'source' => $a['source'],
+                'name' => mb_substr($a['name'], 0, 100), 'ip' => mb_substr($a['ip'], 0, 45), 'mac' => $a['mac'],
+                'down_bytes' => $a['down'], 'up_bytes' => $a['up'], 'peak_down_bps' => $a['pd'], 'peak_up_bps' => $a['pu'],
+            ], ['down_bytes', 'up_bytes'], ['peak_down_bps', 'peak_up_bps'], ['name', 'ip', 'mac']);
+        }
+        // Simpan counter terakhir; buang sesi yang sudah tidak aktif
+        foreach (['hotspot', 'ppp'] as $kind) {
+            if (! is_array($raw[$kind])) {
+                continue;
+            }
+            $db->table('device_state')->where('router_id', $rid)->where('kind', $kind)->delete();
+            $rows = [['router_id' => $rid, 'kind' => $kind, 'ref' => '__init__', 'in_byte' => 0, 'out_byte' => 0, 'updated_at' => $now]]; // penanda: jenis ini sudah pernah dibaca
+            foreach ($state[$kind] ?? [] as $ref => [$in, $out]) {
+                $rows[] = ['router_id' => $rid, 'kind' => $kind, 'ref' => mb_substr((string) $ref, 0, 100), 'in_byte' => $in, 'out_byte' => $out, 'updated_at' => $now];
+            }
+            foreach (array_chunk($rows, 500) as $chunk) {
+                $db->table('device_state')->ignore(true)->insertBatch($chunk);
+            }
+        }
+        $db->transComplete();
+    }
+
+    /**
+     * Simpan "perangkat tersibuk saat ini" (cache singkat untuk dashboard) dan kirim peringatan
+     * bila laju perangkat melewati ambang.
+     *
+     * @param array<string,array<string,mixed>> $acc
+     */
+    private function liveDevices(int $rid, array $acc, string $routerName): void
+    {
+        $best = [];
+        foreach ($acc as $a) {
+            if ($a['pd'] <= 0 && $a['pu'] <= 0) {
+                continue;
+            }
+            $k = $a['dev_key'];
+            if (! isset($best[$k]) || ($a['pd'] + $a['pu']) > ($best[$k]['pd'] + $best[$k]['pu'])) {
+                $best[$k] = $a;
+            }
+        }
+        $list = array_values($best);
+        usort($list, static fn ($x, $y) => ($y['pd'] + $y['pu']) <=> ($x['pd'] + $x['pu']));
+        $list = array_slice($list, 0, 10);
+        cache()->save('topnow_' . $rid, ['at' => time(), 'rows' => array_map(static fn ($a) => [
+            'name' => $a['name'], 'ip' => $a['ip'], 'mac' => $a['mac'], 'source' => $a['source'], 'down_bps' => $a['pd'], 'up_bps' => $a['pu'],
+        ], $list)], 600);
+
+        $thr = Settings::float('thr_device_mbps', 0) * 1_000_000;
+        if ($thr <= 0) {
+            return;
+        }
+        $hot = array_values(array_filter($list, static fn ($a) => max($a['pd'], $a['pu']) >= $thr));
+        if ($hot) {
+            $lines = array_map(static fn ($a) => ($a['name'] !== '' ? $a['name'] : ($a['ip'] ?: $a['mac'])) . ($a['ip'] ? ' (' . $a['ip'] . ')' : '')
+                . ' ↓ ' . round($a['pd'] / 1e6, 1) . ' Mbps / ↑ ' . round($a['pu'] / 1e6, 1) . ' Mbps', array_slice($hot, 0, 3));
+            AlertManager::raise($rid, 'device_high', 'warning', 'Perangkat dengan trafik tinggi (' . count($hot) . ')',
+                "Laju ≥ " . Settings::get('thr_device_mbps') . " Mbps pada polling terakhir:\n" . implode("\n", $lines), null, $routerName !== '' ? $routerName : null);
+        }
+    }
+
     private function optionalCount(RouterOSClient $api, string $path, array $queries = []): int
     {
         try {
@@ -217,7 +498,7 @@ class Poller
     }
 
     /** @return array{0:int,1:int,2:list<string>,3:bool} */
-    private function storeLogs(int $rid, array $logs, string $now): array
+    private function storeLogs(int $rid, array $logs, string $now, string $apiUser = ''): array
     {
         if ($logs === []) {
             return [0, 0, [], false];
@@ -227,6 +508,10 @@ class Poller
         foreach ($logs as $l) {
             $msg = (string) ($l['message'] ?? '');
             if ($msg === '') {
+                continue;
+            }
+            // Abaikan baris login/logout API milik aplikasi ini sendiri (muncul di setiap polling, hanya noise)
+            if ($apiUser !== '' && preg_match('/^user ' . preg_quote($apiUser, '/') . ' logged (in|out)\b.*\bvia api(-ssl)?\b/i', $msg)) {
                 continue;
             }
             $topics = (string) ($l['topics'] ?? '');

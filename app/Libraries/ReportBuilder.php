@@ -119,6 +119,8 @@ class ReportBuilder
         usort($topIf, static fn ($a, $b) => ($b['rx'] + $b['tx']) <=> ($a['rx'] + $a['tx']));
         $topIf = array_slice($topIf, 0, 10);
 
+        $topDevices = self::topDevices($routerId, date('Y-m-d', $start), date('Y-m-d', $end));
+
         $tot = ['rx' => 0, 'tx' => 0, 'rx_peak' => 0, 'tx_peak' => 0, 'cpu_max' => 0];
         foreach ($rows as $r) {
             $tot['rx'] += $r['rx'];
@@ -131,8 +133,47 @@ class ReportBuilder
 
         return [
             'period' => $period, 'period_label' => self::PERIODS[$period], 'title' => $title, 'from' => date('Y-m-d', $start), 'to' => date('Y-m-d', $end),
-            'rows' => array_values($rows), 'totals' => $tot, 'per_router' => $perRouter, 'top_interfaces' => $topIf,
+            'rows' => array_values($rows), 'totals' => $tot, 'per_router' => $perRouter, 'top_interfaces' => $topIf, 'top_devices' => $topDevices,
         ];
+    }
+
+    /**
+     * 10 perangkat (hotspot / PPP / DHCP) dengan trafik tertinggi pada periode.
+     * Perangkat yang sama (MAC sama) bisa tercatat dari beberapa sumber (mis. hotspot + DHCP);
+     * diambil sumber dengan nilai terbesar agar tidak terhitung ganda.
+     *
+     * @return array{rows:list<array<string,mixed>>,sources:list<string>,count:int}
+     */
+    public static function topDevices(?int $routerId, string $from, string $to, int $limit = 10): array
+    {
+        $b = db_connect()->table('device_traffic_daily d')
+            ->select('d.router_id, r.nama, d.dev_key, d.source, MAX(d.name) AS name, MAX(d.ip) AS ip, MAX(d.mac) AS mac, SUM(d.down_bytes) AS down, SUM(d.up_bytes) AS up, MAX(d.peak_down_bps) AS pd, MAX(d.peak_up_bps) AS pu', false)
+            ->join('routers r', 'r.id = d.router_id', 'left')
+            ->where('d.day >=', $from)->where('d.day <=', $to);
+        $routerId ? $b->where('d.router_id', $routerId) : null;
+        $best    = [];
+        $sources = [];
+        foreach ($b->groupBy('d.router_id, r.nama, d.dev_key, d.source')->get()->getResultArray() as $r) {
+            $r['down']  = (int) $r['down'];
+            $r['up']    = (int) $r['up'];
+            $r['pd']    = (int) $r['pd'];
+            $r['pu']    = (int) $r['pu'];
+            $r['total'] = $r['down'] + $r['up'];
+            $sources[$r['source']] = true;
+            $k = $r['router_id'] . '|' . $r['dev_key'];
+            if (! isset($best[$k]) || $r['total'] > $best[$k]['total']) {
+                $best[$k] = $r;
+            }
+        }
+        $rows = array_values($best);
+        usort($rows, static fn ($a, $c) => $c['total'] <=> $a['total']);
+        $count = count($rows);
+        $rows  = array_map(static fn ($r) => [
+            'nama' => $r['nama'], 'name' => (string) $r['name'], 'ip' => (string) $r['ip'], 'mac' => (string) $r['mac'],
+            'source' => $r['source'], 'down' => $r['down'], 'up' => $r['up'], 'total' => $r['total'], 'peak_down' => $r['pd'], 'peak_up' => $r['pu'],
+        ], array_slice($rows, 0, $limit));
+
+        return ['rows' => $rows, 'sources' => array_keys($sources), 'count' => $count];
     }
 
     private static function monthName(int $m, bool $short = false): string

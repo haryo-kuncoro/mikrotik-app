@@ -106,11 +106,15 @@ Password router disimpan **terenkripsi (AES-256-GCM)**; kunci ada di `writable/k
 
 Aplikasi mengumpulkan data setiap kali cron berjalan. Jadwalkan **setiap 1 menit**. Pilih salah satu:
 
-**A. Cron CLI (disarankan; VPS/cPanel → Cron Jobs)**
+**A. Cron CLI (disarankan; VPS/cPanel → Cron Jobs) — mode "hampir realtime"**
 ```
-* * * * * php /path/ke/mikrotik-app/spark mikrotik:poll >/dev/null 2>&1
+* * * * * php /path/ke/mikrotik-app/spark mikrotik:poll --loop 55 >/dev/null 2>&1
 ```
-**B. Cron web** (jika hanya bisa memanggil URL; mis. layanan cron-job.org / cPanel `curl`)
+Dengan `--loop 55`, satu proses cron berjalan ±55 detik dan memoll router sesuai interval masing-masing (boleh sampai **10 detik**). Koneksi API ke router dipertahankan selama proses berjalan, jadi MikroTik hanya mencatat **1 login/logout per menit** (bukan tiap polling) — log router tidak menumpuk. Atur *Interval polling* tiap router (mis. 10–15 detik) di menu Router → Ubah. Dengan pengaturan ini perangkat berlalu-lintas tinggi muncul di dashboard ("Perangkat tersibuk sekarang") dalam hitungan detik dan memicu peringatan (Pengaturan → "Peringatan perangkat tinggi").
+Catatan: interval sangat pendek memperbanyak data mentah; pertimbangkan menurunkan "Simpan sampel trafik mentah" di Pengaturan menjadi 7 hari. Log router dibaca paling sering 1× per menit.
+
+Tanpa `--loop` (cron biasa tiap menit) polling hanya terjadi 1× per menit sehingga grafik bisa tertinggal 1–2 menit.
+**B. Cron web** (tidak mendukung mode loop, hanya 1× polling per panggilan; jika hanya bisa memanggil URL; mis. layanan cron-job.org / cPanel `curl`)
 ```
 * * * * * curl -s "https://domain-anda.com/cron/poll?token=TOKEN_RAHASIA" >/dev/null
 ```
@@ -187,3 +191,22 @@ login gagal beruntun ke aplikasi, dan backup otomatis gagal. Ada *cooldown* agar
 - [x] Gunakan VPN/tunnel bila server berada di internet.
 - [x] Pakai **read-only** (Opsi A) bila tidak butuh kontrol dari web.
 - [x] Backup `writable/keys/app.key` bersama backup database.
+
+
+## Trafik per perangkat (Top 10 perangkat) & log login yang menumpuk
+
+**Seberapa sering aplikasi login ke MikroTik?** Bukan tiap detik. Aplikasi melakukan **satu kali login + logout per siklus polling** per router (interval diatur per router, minimal 30 detik; bawaan 60 detik). Tiap login/logout API dicatat MikroTik sebagai `user monitor logged in/out ... via api`, sehingga ±2 baris per menit. Buffer log MikroTik hanya ±1000 baris, jadi log penting cepat tergeser. Cara mengurangi:
+1. Naikkan interval polling router (mis. 120–300 detik) di menu Router → Ubah.
+2. Sembunyikan topik `account` dari log memori router (login/logout semua user ikut tersembunyi):
+   ```
+   /system logging print
+   /system logging set 0 topics=info,!firewall,!account
+   ```
+   (ganti `0` dengan nomor aturan `info` pada hasil `print`).
+3. Atau simpan log penting ke tujuan lain (disk/remote) lewat `/system logging action`.
+
+**Mengaktifkan pelacakan perangkat DHCP.**
+- Hotspot dan PPP langsung terlacak tanpa pengaturan tambahan.
+- Untuk DHCP aplikasi memakai *IP Accounting*: `/ip accounting set enabled=yes threshold=8192`. User API wajib grup dengan policy `write` (Opsi B), karena aplikasi menjalankan `snapshot/take`.
+- Keterbatasan: trafik yang di-FastTrack tidak tercatat; hanya trafik yang melewati router.
+- Mematikan fitur: Pengaturan → "Lacak trafik per perangkat" / "Pakai IP Accounting".

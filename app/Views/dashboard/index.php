@@ -56,12 +56,26 @@
 
 <div class="row g-3">
     <div class="col-xl-7">
-        <div class="card h-100">
+        <div class="card mb-3">
             <div class="card-header"><i class="bi bi-hdd-network text-accent"></i> Status router <small class="text-secondary ms-auto fw-normal" id="updated"></small></div>
-            <div class="table-responsive"><table class="table table-hover">
+            <div class="table-responsive router-scroll"><table class="table table-hover table-sm mb-0">
                 <thead><tr><th>Router</th><th>Status</th><th>CPU</th><th>Memori</th><th>Hotspot+PPP</th><th>DHCP</th><th>Trafik ↓ / ↑</th></tr></thead>
                 <tbody id="tblRouters"><tr><td colspan="7" class="empty">Memuat…</td></tr></tbody>
             </table></div>
+        </div>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="card h-100">
+                    <div class="card-header"><i class="bi bi-lightning-charge text-accent"></i> Perangkat tersibuk <small class="text-secondary ms-auto fw-normal text-nowrap" id="nowAge"></small></div>
+                    <div class="table-responsive"><table class="table table-sm mb-0"><tbody id="tblNow"><tr><td class="empty">Memuat…</td></tr></tbody></table></div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card h-100">
+                    <div class="card-header"><i class="bi bi-ethernet text-accent"></i> Interface tersibuk</div>
+                    <div class="table-responsive"><table class="table table-sm mb-0"><tbody id="tblIf"></tbody></table></div>
+                </div>
+            </div>
         </div>
     </div>
     <div class="col-xl-5">
@@ -69,13 +83,9 @@
             <div class="card-header"><i class="bi bi-bell text-accent"></i> Peringatan terbaru <a class="ms-auto small" href="<?= base_url('peringatan') ?>">Semua</a></div>
             <ul class="list-group list-group-flush" id="listAlerts"><li class="list-group-item bg-transparent empty">Memuat…</li></ul>
         </div>
-        <div class="card mb-3">
+        <div class="card">
             <div class="card-header"><i class="bi bi-exclamation-octagon text-accent"></i> Log berisiko terbaru <a class="ms-auto small" href="<?= base_url('log?risky=1') ?>">Semua</a></div>
             <ul class="list-group list-group-flush" id="listRisky"><li class="list-group-item bg-transparent empty">Memuat…</li></ul>
-        </div>
-        <div class="card">
-            <div class="card-header"><i class="bi bi-ethernet text-accent"></i> Interface tersibuk</div>
-            <div class="table-responsive"><table class="table table-sm"><tbody id="tblIf"></tbody></table></div>
         </div>
     </div>
 </div>
@@ -131,6 +141,12 @@
             return '<li class="list-group-item bg-transparent"><div class="small text-secondary">' + App.esc(l.time) + ' · ' + App.esc(l.nama || '') + ' · ' + App.esc(l.topics) + '</div><div class="cell-wrap">' + App.esc(l.message) + '</div></li>';
         }).join('') : '<li class="list-group-item bg-transparent empty"><i class="bi bi-shield-check"></i>Tidak ada log berisiko.</li>';
 
+        var tn = d.top_now || { rows: [], age: null };
+        document.getElementById('nowAge').textContent = tn.age === null ? '' : tn.age + ' dtk lalu';
+        document.getElementById('tblNow').innerHTML = tn.rows.length ? tn.rows.map(function (x) {
+            return '<tr><td><div class="fw-semibold">' + App.esc(x.name || x.ip || x.mac || '(tanpa nama)') + '</div><small class="text-secondary">' + App.esc([x.ip, x.nama].filter(Boolean).join(' · ')) + '</small></td><td class="text-end small"><span style="color:var(--c-rx)">↓ ' + App.bps(x.down_bps) + '</span><br><span style="color:var(--c-tx)">↑ ' + App.bps(x.up_bps) + '</span></td></tr>';
+        }).join('') : '<tr><td class="empty">Belum ada data perangkat (butuh dua polling berurutan).</td></tr>';
+
         document.getElementById('tblIf').innerHTML = d.top_if.length ? d.top_if.map(function (i) {
             return '<tr><td><div class="fw-semibold">' + App.esc(i.name) + '</div><small class="text-secondary">' + App.esc(i.nama) + '</small></td><td class="text-end small"><span style="color:var(--c-rx)">↓ ' + App.bps(i.rx_bps) + '</span><br><span style="color:var(--c-tx)">↑ ' + App.bps(i.tx_bps) + '</span></td></tr>';
         }).join('') : '<tr><td class="empty">Belum ada data.</td></tr>';
@@ -140,7 +156,7 @@
         if (busy || document.hidden) return; busy = true;
         App.get(url + '?router=' + router + '&range=' + range).then(function (d) { if (d && d.cards) render(d); }).finally(function () { busy = false; });
     }
-    function start() { clearInterval(timer); timer = setInterval(load, 30000); }
+    function start() { clearInterval(timer); timer = setInterval(load, 10000); }
 
     document.getElementById('rangeBtns').addEventListener('click', function (e) {
         var b = e.target.closest('[data-range]'); if (!b) return;

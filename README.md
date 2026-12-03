@@ -1,4 +1,4 @@
-# MikroTik Monitor v1.1.0
+# MikroTik Monitor v1.3.1
 
 Website pengelolaan & monitoring MikroTik — **CodeIgniter 4.7**, PHP ≥ 8.2, MySQL/MariaDB, Bootstrap 5.3, Bootstrap Icons, SweetAlert2, Chart.js.
 Tema light + navy-blue + orange, glassmorphism ringan (tanpa animasi berat), mode gelap.
@@ -11,6 +11,7 @@ Tema light + navy-blue + orange, glassmorphism ringan (tanpa animasi berat), mod
 - **Notifikasi Telegram**: router down/pulih, CPU/memori tinggi, WAN mati, lonjakan/penurunan trafik, log berisiko, login gagal beruntun, backup gagal.
 - **Keamanan**: prepared statement (anti SQL injection), output di-escape (anti XSS), CSRF, CSP dengan nonce, login throttle + captcha "Saya bukan robot" (bawaan atau Cloudflare Turnstile), kredensial router terenkripsi AES-256-GCM, `writable/` tidak bisa diakses via URL, ganti password wajib untuk akun baru.
 - **Pagination** di semua tabel panjang: server-side (Pengguna, Router, Audit, Log, Peringatan, Tong Sampah; pilih 10/20/50/100 per halaman) dan client-side + pencarian di tab live router (Pengguna aktif, DHCP, Log live, Interface).
+- **Top 10 perangkat** di Laporan Trafik (harian/mingguan/bulanan/tahunan, bisa diekspor CSV): perangkat Hotspot, PPP, dan DHCP dengan trafik tertinggi. Hotspot/PPP dibaca dari sesi aktif; DHCP memakai IP Accounting (opsional, lihat PANDUAN). Dapat dimatikan di Pengaturan.
 - **PWA**: bisa dipasang sebagai aplikasi (tombol **Pasang** di bar atas/login; di iPhone: Bagikan → Tambah ke Layar Utama), ikon & favicon senada, halaman offline. **Wajib HTTPS** (atau localhost) agar tombol pasang muncul. Service worker hanya menyimpan aset statis, tidak pernah halaman/data.
 - **Backup database** (murni PHP, .sql.gz, otomatis harian + manual, unduh/restore dengan konfirmasi password), **migrasi database lewat web** (tanpa `php spark migrate`), **tong sampah** (pulihkan/hapus permanen), **audit log** lengkap (siapa, apa, kapan, IP, nilai sebelum/sesudah, filter & ekspor CSV).
 
@@ -51,4 +52,11 @@ app/Libraries/MigrationService.php migrasi via web
 app/Config/Access.php              matriks hak akses
 writable/                          data privat (kunci, backup, log, sesi) — dikunci dari URL
 ```
-Perintah CLI opsional: `php spark mikrotik:poll [--force]`.
+Perintah CLI: `php spark mikrotik:poll [--force] [--loop 55]`. **Disarankan** cron tiap menit dengan `--loop 55`: polling bisa tiap 10 detik, koneksi API dipertahankan (hanya 1 login/menit di log MikroTik).
+
+## Catatan v1.2.0–v1.2.1
+- Migrasi baru `CreateDeviceTraffic` (tabel `device_state`, `device_traffic_daily`) — jalankan dari Sistem → Migrasi Database.
+- Baris log "user <api-user> logged in/out ... via api" milik aplikasi ini tidak lagi disimpan ke log aplikasi.
+- v1.2.1: tabel Top 10 perangkat menampilkan **puncak download/upload** (laju rata-rata tertinggi pada satu selang polling). Migrasi baru `AddPeakToDeviceTraffic` wajib dijalankan. Nilai puncak hanya terisi untuk data yang dikumpulkan setelah update.
+- v1.3.0 (hampir realtime): mode `--loop`, interval polling minimal 10 detik, kartu dashboard "Perangkat tersibuk sekarang" (refresh tiap 10 detik), peringatan Telegram/aplikasi bila satu perangkat melewati ambang Mbps (Pengaturan → Peringatan perangkat tinggi, 0 = off). Tidak ada migrasi baru. **Ubah cron** menjadi `... mikrotik:poll --loop 55`.
+- v1.3.1: tata letak dashboard — Status router dipendekkan (gulir bila router banyak); "Perangkat tersibuk sekarang" dan "Interface tersibuk" dipindah di bawahnya, Peringatan & Log berisiko di kolom kanan.

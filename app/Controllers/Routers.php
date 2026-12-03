@@ -60,7 +60,7 @@ class Routers extends BaseController
             'port'          => 'required|is_natural_no_zero|less_than_equal_to[65535]',
             'api_username'  => 'required|max_length[60]',
             'api_password'  => $isNew ? 'required|max_length[200]' : 'permit_empty|max_length[200]',
-            'poll_interval' => 'required|is_natural_no_zero|greater_than_equal_to[30]|less_than_equal_to[3600]',
+            'poll_interval' => 'required|is_natural_no_zero|greater_than_equal_to[10]|less_than_equal_to[3600]',
             'wan_interface' => 'permit_empty|max_length[60]',
             'lokasi'        => 'permit_empty|max_length[150]',
             'catatan'       => 'permit_empty|max_length[1000]',

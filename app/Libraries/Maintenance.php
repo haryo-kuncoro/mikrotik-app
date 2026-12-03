@@ -27,6 +27,7 @@ class Maintenance
         $d = Settings::int('retention_samples_days', 30);
         $db->table('traffic_samples')->where('recorded_at <', $cut($d))->delete();
         $db->table('router_metrics')->where('recorded_at <', $cut($d))->delete();
+        $db->table('device_traffic_daily')->where('day <', date('Y-m-d', time() - max(1, Settings::int('retention_devices_days', 400)) * 86400))->delete();
         $db->table('router_logs')->where('log_time <', $cut(Settings::int('retention_logs_days', 90)))->delete();
         $db->table('alerts')->where('status !=', 'open')->where('created_at <', $cut(Settings::int('retention_alerts_days', 180)))->delete();
         $db->table('login_attempts')->where('created_at <', $cut(30))->delete();

@@ -258,3 +258,7 @@ a { text-decoration: none; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass, .card { background: var(--surface-solid); }
 }
+
+/* Tabel status router di dashboard: tinggi dibatasi, bisa digulir bila router banyak */
+.router-scroll { max-height: 300px; overflow-y: auto; }
+.router-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--bs-body-bg, #fff); }

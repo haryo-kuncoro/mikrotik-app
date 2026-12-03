@@ -20,6 +20,7 @@ class Settings
         'thr_traffic_factor'     => '3',
         'thr_traffic_min_mbps'   => '10',
         'thr_failed_login'       => '10',
+        'thr_device_mbps'        => '50', // 0 = nonaktif; peringatan bila satu perangkat melewati laju ini
         'alert_cooldown'         => '30',
         'risky_keywords'         => 'login failure,failed to log in,invalid user,authentication failed,bad password,brute,port scan,attack,flood,rejected,denied',
         // Retensi (hari). Rekap per jam disimpan permanen untuk laporan.
@@ -27,6 +28,9 @@ class Settings
         'retention_logs_days'    => '90',
         'retention_alerts_days'  => '180',
         'retention_audit_days'   => '0', // 0 = simpan selamanya
+        'retention_devices_days' => '400',
+        'track_devices'          => '1',
+        'device_accounting'      => '1', // pakai IP Accounting (jika aktif di router) untuk trafik perangkat DHCP
         // Backup
         'backup_auto'            => '1',
         'backup_keep'            => '14',

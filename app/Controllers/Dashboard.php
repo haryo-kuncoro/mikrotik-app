@@ -25,10 +25,30 @@ class Dashboard extends BaseController
         $data = cache()->get($key);
         if ($data === null) {
             $data = $this->build($rid ?: null, $range);
-            cache()->save($key, $data, 15);
+            cache()->save($key, $data, 8);
         }
 
         return $this->json($data);
+    }
+
+    /** Perangkat dengan laju tertinggi pada polling terakhir (dari cache yang diisi Poller). */
+    private function topNow(array $routers): array
+    {
+        $all = [];
+        $age = null;
+        foreach ($routers as $r) {
+            $c = $r['status'] === 'online' ? cache()->get('topnow_' . $r['id']) : null;
+            if (! $c || time() - $c['at'] > 300) {
+                continue;
+            }
+            $age = $age === null ? time() - $c['at'] : min($age, time() - $c['at']);
+            foreach ($c['rows'] as $row) {
+                $all[] = $row + ['nama' => $r['nama']];
+            }
+        }
+        usort($all, static fn ($a, $b) => ($b['down_bps'] + $b['up_bps']) <=> ($a['down_bps'] + $a['up_bps']));
+
+        return ['age' => $age, 'rows' => array_slice($all, 0, 5)];
     }
 
     private function build(?int $rid, string $range): array
@@ -133,6 +153,7 @@ class Dashboard extends BaseController
             'risky'    => $riskyLogs,
             'alerts'   => $alerts,
             'top_if'   => $topIf,
+            'top_now'  => $this->topNow($routers),
         ];
     }
 }

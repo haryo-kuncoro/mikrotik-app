@@ -24,6 +24,16 @@
     <div class="col-6 col-lg-3"><div class="card stat"><div class="stat-icon orange"><i class="bi bi-speedometer"></i></div><div><div class="stat-label">Puncak (↓ / ↑)</div><div class="stat-value fs-6" id="sPeak">–</div></div></div></div>
 </div>
 <div class="card mb-3"><div class="card-header"><i class="bi bi-bar-chart-line text-accent"></i> Grafik penggunaan</div><div class="card-body"><div class="chart-box"><canvas id="chRep"></canvas></div></div></div>
+<div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-trophy text-accent"></i> 10 perangkat dengan trafik tertinggi</span><small class="text-secondary" id="devCount"></small></div>
+    <div class="table-responsive"><table class="table table-sm table-hover align-middle text-nowrap mb-0"><thead><tr><th style="width:42px">#</th><th>Perangkat</th><th>Router</th><th>Sumber</th><th class="text-end">Download</th><th class="text-end">Upload</th><th class="text-end">Total</th><th class="text-end">Puncak ↓</th><th class="text-end">Puncak ↑</th><th style="min-width:110px"></th></tr></thead><tbody id="topDev"></tbody></table></div>
+    <div class="card-footer small text-secondary">
+        Download = data ke perangkat, upload = data dari perangkat. Puncak = laju rata-rata tertinggi pada satu selang polling (bukan lonjakan sesaat); bernilai – bila belum ada pembacaan berurutan. Sumber: <b>Hotspot</b> dan <b>PPP</b> dibaca langsung dari sesi aktif; <b>DHCP</b> memakai IP Accounting router.
+        <details class="mt-1"><summary class="text-primary" style="cursor:pointer">Cara mengaktifkan pelacakan perangkat DHCP</summary>
+            <div class="mt-2">Jalankan di terminal MikroTik (user API wajib policy <code>write</code>, lihat PANDUAN bagian "Trafik per perangkat"):
+            <pre class="mb-1 p-2 rounded border bg-body-tertiary"><code>/ip accounting set enabled=yes threshold=8192</code></pre>
+            Catatan: trafik yang di-<i>FastTrack</i> tidak tercatat oleh IP Accounting. Perangkat yang tampil di Hotspot/PPP sudah terhitung tanpa pengaturan ini.</div>
+        </details></div>
+</div>
 <div class="row g-3">
     <div class="col-xl-8"><div class="card"><div class="card-header"><i class="bi bi-table text-accent"></i> Rincian</div>
         <div class="table-responsive"><table class="table table-sm table-hover text-nowrap"><thead><tr><th>Periode</th><th class="text-end">Download</th><th class="text-end">Upload</th><th class="text-end">Total</th><th class="text-end">Puncak ↓</th><th class="text-end">Puncak ↑</th><th class="text-end">CPU rata²/maks</th><th class="text-end">Memori</th><th class="text-end">Pengguna rata²/puncak</th></tr></thead><tbody id="repBody"></tbody></table></div></div></div>
@@ -62,6 +72,12 @@
             }).join('') + '<tr class="fw-bold"><td>TOTAL</td><td class="text-end">' + App.bytes(t.rx) + '</td><td class="text-end">' + App.bytes(t.tx) + '</td><td class="text-end">' + App.bytes(t.total) + '</td><td class="text-end small">' + App.bps(t.rx_peak) + '</td><td class="text-end small">' + App.bps(t.tx_peak) + '</td><td colspan="3"></td></tr>';
             $('perRouter').innerHTML = d.per_router.length ? d.per_router.map(function (r) { return '<tr><td>' + App.esc(r.nama || '(dihapus)') + '</td><td class="text-end small">↓ ' + App.bytes(r.rx) + '<br>↑ ' + App.bytes(r.tx) + '</td></tr>'; }).join('') : '<tr><td class="empty">Belum ada data.</td></tr>';
             $('topIf').innerHTML = d.top_interfaces.length ? d.top_interfaces.map(function (r) { return '<tr><td><div class="fw-semibold">' + App.esc(r.iface) + '</div><small class="text-secondary">' + App.esc(r.nama || '') + '</small></td><td class="text-end small">↓ ' + App.bytes(r.rx) + '<br>↑ ' + App.bytes(r.tx) + '</td></tr>'; }).join('') : '<tr><td class="empty">Belum ada data.</td></tr>';
+            var dv = d.top_devices || { rows: [], count: 0 }, mx = dv.rows.length ? Math.max(1, dv.rows[0].total) : 1, src = { hotspot: 'Hotspot', ppp: 'PPP', dhcp: 'DHCP' };
+            $('devCount').textContent = dv.count ? dv.count + ' perangkat tercatat' : '';
+            $('topDev').innerHTML = dv.rows.length ? dv.rows.map(function (x, i) {
+                var sub = [x.ip, x.mac].filter(Boolean).join(' · ');
+                return '<tr><td>' + (i + 1) + '</td><td><div class="fw-semibold">' + App.esc(x.name || x.ip || x.mac || '(tanpa nama)') + '</div><small class="text-secondary">' + App.esc(sub) + '</small></td><td class="small">' + App.esc(x.nama || '') + '</td><td><span class="badge text-bg-light border">' + (src[x.source] || x.source) + '</span></td><td class="text-end">' + App.bytes(x.down) + '</td><td class="text-end">' + App.bytes(x.up) + '</td><td class="text-end fw-semibold">' + App.bytes(x.total) + '</td><td class="text-end small">' + (x.peak_down ? App.bps(x.peak_down) : '–') + '</td><td class="text-end small">' + (x.peak_up ? App.bps(x.peak_up) : '–') + '</td><td><div class="progress" style="height:6px"><div class="progress-bar bg-warning" style="width:' + Math.round(x.total * 100 / mx) + '%"></div></div></td></tr>';
+            }).join('') : '<tr><td colspan="10" class="empty">Belum ada data perangkat pada periode ini. Hotspot/PPP terisi otomatis setelah polling berjalan; DHCP perlu IP Accounting (lihat petunjuk di bawah).</td></tr>';
             var csv = $('btnCsv'); if (csv) csv.href = '<?= base_url('laporan/csv') ?>?' + qs();
         });
     }

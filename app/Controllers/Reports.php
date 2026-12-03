@@ -48,6 +48,12 @@ class Reports extends BaseController
         }
         $t = $rep['totals'];
         fputcsv($fh, ['TOTAL', $t['rx'], $t['tx'], $t['total'], $t['rx_peak'], $t['tx_peak']]);
+        fputcsv($fh, []);
+        fputcsv($fh, ['10 perangkat trafik tertinggi']);
+        fputcsv($fh, ['Peringkat', 'Perangkat', 'IP', 'MAC', 'Router', 'Sumber', 'Download (byte)', 'Upload (byte)', 'Total (byte)', 'Puncak Download (bps)', 'Puncak Upload (bps)']);
+        foreach ($rep['top_devices']['rows'] as $i => $d) {
+            fputcsv($fh, [$i + 1, self::safe($d['name']), $d['ip'], $d['mac'], self::safe((string) $d['nama']), $d['source'], $d['down'], $d['up'], $d['total'], $d['peak_down'], $d['peak_up']]);
+        }
         rewind($fh);
         $csv = stream_get_contents($fh);
         fclose($fh);
