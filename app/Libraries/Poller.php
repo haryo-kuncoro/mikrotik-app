@@ -511,7 +511,9 @@ class Poller
         $thr = Settings::int('thr_cpu', 90);
         $n   = max(1, Settings::int('thr_cpu_samples', 3));
         $rows = $db->table('router_metrics')->select('cpu_load')->where('router_id', $rid)->orderBy('id', 'DESC')->limit($n)->get()->getResultArray();
-        if (count($rows) >= $n && min(array_column($rows, 'cpu_load')) >= $thr) {
+        if ($thr <= 0) {
+            AlertManager::resolve($rid, 'cpu_high'); // 0 = peringatan CPU dimatikan
+        } elseif (count($rows) >= $n && min(array_column($rows, 'cpu_load')) >= $thr) {
             AlertManager::raise($rid, 'cpu_high', $cpu >= 98 ? 'critical' : 'warning', "CPU tinggi ({$cpu}%)", "Beban CPU ≥ {$thr}% selama {$n} polling berturut-turut.", null, $name);
         } elseif ($cpu < $thr - 10) {
             AlertManager::resolve($rid, 'cpu_high');
@@ -519,7 +521,9 @@ class Poller
 
         // Memori tinggi
         $thrM = Settings::int('thr_mem', 90);
-        if ($memPct >= $thrM) {
+        if ($thrM <= 0) {
+            AlertManager::resolve($rid, 'mem_high'); // 0 = peringatan memori dimatikan
+        } elseif ($memPct >= $thrM) {
             AlertManager::raise($rid, 'mem_high', 'warning', "Memori tinggi ({$memPct}%)", "Pemakaian memori ≥ {$thrM}%.", null, $name);
         } elseif ($memPct < $thrM - 10) {
             AlertManager::resolve($rid, 'mem_high');
@@ -533,28 +537,44 @@ class Poller
         }
 
         // Trafik tidak normal dibanding rata-rata 24 jam terakhir
-        $factor = max(1.5, Settings::float('thr_traffic_factor', 3));
-        $floor  = Settings::float('thr_traffic_min_mbps', 10) * 1000000;
-        $base   = $db->table('router_metrics')->select('AVG(rx_bps + tx_bps) AS a, COUNT(*) AS c', false)
+        $factor  = Settings::float('thr_traffic_factor', 3);   // 0 = peringatan lonjakan dimatikan
+        $floor   = Settings::float('thr_traffic_min_mbps', 10) * 1000000;
+        $dropPct = Settings::float('thr_traffic_drop_pct', 5); // 0 = peringatan trafik turun dimatikan
+        if ($factor <= 0 && $dropPct <= 0) {
+            $this->evaluateLogs($r, $newRisky, $riskyMsgs, $hasCritical, $firstPoll);
+
+            return;
+        }
+        $base = $db->table('router_metrics')->select('AVG(rx_bps + tx_bps) AS a, COUNT(*) AS c', false)
             ->where('router_id', $rid)
             ->where('recorded_at >=', date('Y-m-d H:i:s', time() - 86400))
             ->where('recorded_at <', date('Y-m-d H:i:s', time() - 600))->get()->getRowArray();
         if ($base && (int) $base['c'] >= 60) {
-            $avg   = (float) $base['a'];
-            $limit = max($avg * $factor, $floor);
-            $last3 = $db->table('router_metrics')->select('(rx_bps + tx_bps) AS t', false)->where('router_id', $rid)->orderBy('id', 'DESC')->limit(3)->get()->getResultArray();
-            if (count($last3) === 3 && min(array_column($last3, 't')) > $limit) {
-                AlertManager::raise($rid, 'traffic_spike', 'warning', 'Lonjakan trafik tidak normal',
-                    sprintf('Trafik %s, rata-rata 24 jam %s (ambang %s).', self::mbps($totalBps), self::mbps((int) $avg), self::mbps((int) $limit)), null, $name);
+            $avg = (float) $base['a'];
+            if ($factor > 0) {
+                $limit = max($avg * $factor, $floor);
+                $last3 = $db->table('router_metrics')->select('(rx_bps + tx_bps) AS t', false)->where('router_id', $rid)->orderBy('id', 'DESC')->limit(3)->get()->getResultArray();
+                if (count($last3) === 3 && min(array_column($last3, 't')) > $limit) {
+                    AlertManager::raise($rid, 'traffic_spike', 'warning', 'Lonjakan trafik tidak normal',
+                        sprintf('Trafik %s, rata-rata 24 jam %s. Ambang %s (= %s × rata-rata, minimum %s).', self::mbps($totalBps), self::mbps((int) $avg), self::mbps((int) $limit), rtrim(rtrim(number_format($factor, 2, '.', ''), '0'), '.'), self::mbps((int) $floor)), null, $name);
+                }
             }
-            if ($avg > $floor) {
+            if ($dropPct > 0 && $avg > $floor) {
                 $last5 = $db->table('router_metrics')->select('(rx_bps + tx_bps) AS t', false)->where('router_id', $rid)->orderBy('id', 'DESC')->limit(5)->get()->getResultArray();
-                if (count($last5) === 5 && max(array_column($last5, 't')) < $avg * 0.05) {
+                if (count($last5) === 5 && max(array_column($last5, 't')) < $avg * ($dropPct / 100)) {
                     AlertManager::raise($rid, 'traffic_drop', 'warning', 'Trafik turun drastis',
-                        sprintf('Trafik %s jauh di bawah rata-rata 24 jam %s. Periksa uplink/ISP.', self::mbps($totalBps), self::mbps((int) $avg)), null, $name);
+                        sprintf('Trafik %s berada di bawah %s%% rata-rata 24 jam (%s). Periksa uplink/ISP.', self::mbps($totalBps), rtrim(rtrim(number_format($dropPct, 2, '.', ''), '0'), '.'), self::mbps((int) $avg)), null, $name);
                 }
             }
         }
+
+        $this->evaluateLogs($r, $newRisky, $riskyMsgs, $hasCritical, $firstPoll);
+    }
+
+    private function evaluateLogs(array $r, int $newRisky, array $riskyMsgs, bool $hasCritical, bool $firstPoll): void
+    {
+        $rid  = (int) $r['id'];
+        $name = $r['nama'];
 
         // Log berisiko baru (tidak memicu notifikasi pada polling pertama = backlog lama)
         if ($newRisky > 0 && ! $firstPoll) {

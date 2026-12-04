@@ -14,11 +14,12 @@ class Settings
         'telegram_token'         => '',
         'telegram_chat_ids'      => '',
         // Ambang peringatan
-        'thr_cpu'                => '90',
+        'thr_cpu'                => '90', // 0 = nonaktif (berlaku juga untuk ambang lain bertanda 0 = off)
         'thr_cpu_samples'        => '3',
         'thr_mem'                => '90',
         'thr_traffic_factor'     => '3',
         'thr_traffic_min_mbps'   => '10',
+        'thr_traffic_drop_pct'   => '5',  // 0 = nonaktif; peringatan bila trafik < n% rata-rata 24 jam
         'thr_failed_login'       => '10',
         'thr_device_mbps'        => '50', // 0 = nonaktif; peringatan bila satu perangkat melewati laju ini
         'alert_cooldown'         => '30',

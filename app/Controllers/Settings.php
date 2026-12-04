@@ -26,10 +26,11 @@ class Settings extends BaseController
         $p = $this->request;
         $rules = [
             'app_name'               => 'required|max_length[60]',
-            'thr_cpu'                => 'required|is_natural_no_zero|less_than_equal_to[100]',
+            'thr_cpu'                => 'required|is_natural|less_than_equal_to[100]',
             'thr_cpu_samples'        => 'required|is_natural_no_zero|less_than_equal_to[30]',
-            'thr_mem'                => 'required|is_natural_no_zero|less_than_equal_to[100]',
-            'thr_traffic_factor'     => 'required|decimal|greater_than_equal_to[1.5]|less_than_equal_to[100]',
+            'thr_mem'                => 'required|is_natural|less_than_equal_to[100]',
+            'thr_traffic_factor'     => 'required|decimal|greater_than_equal_to[0]|less_than_equal_to[100]',
+            'thr_traffic_drop_pct'   => 'required|decimal|greater_than_equal_to[0]|less_than[100]',
             'thr_traffic_min_mbps'   => 'required|decimal|greater_than_equal_to[0]',
             'thr_failed_login'       => 'required|is_natural|less_than_equal_to[1000]',
             'thr_device_mbps'        => 'required|decimal|greater_than_equal_to[0]',
@@ -47,7 +48,12 @@ class Settings extends BaseController
             'captcha_mode'           => 'required|in_list[local,turnstile]',
             'telegram_chat_ids'      => 'permit_empty|max_length[500]',
         ];
-        if (! $this->validate($rules)) {
+        // koma desimal (2,5) diterima sebagai titik
+        $post = (array) $p->getPost();
+        foreach (['thr_traffic_factor', 'thr_traffic_min_mbps', 'thr_traffic_drop_pct', 'thr_device_mbps'] as $k) {
+            $post[$k] = str_replace(',', '.', trim((string) ($post[$k] ?? '')));
+        }
+        if (! $this->validateData($post, $rules)) {
             return $this->fail(implode(' ', $this->validator->getErrors()), 'sistem/pengaturan', true);
         }
 
@@ -67,13 +73,13 @@ class Settings extends BaseController
             return $this->fail('Mode Turnstile membutuhkan Site key dan Secret key.', 'sistem/pengaturan', true);
         }
 
-        $keys = ['app_name', 'thr_cpu', 'thr_cpu_samples', 'thr_mem', 'thr_traffic_factor', 'thr_traffic_min_mbps', 'thr_failed_login', 'thr_device_mbps', 'flow_port', 'alert_cooldown', 'risky_keywords',
+        $keys = ['app_name', 'thr_cpu', 'thr_cpu_samples', 'thr_mem', 'thr_traffic_factor', 'thr_traffic_min_mbps', 'thr_traffic_drop_pct', 'thr_failed_login', 'thr_device_mbps', 'flow_port', 'alert_cooldown', 'risky_keywords',
             'retention_samples_days', 'retention_logs_days', 'retention_alerts_days', 'retention_audit_days', 'retention_devices_days', 'backup_keep', 'login_max_attempts', 'login_lock_minutes',
             'captcha_mode', 'turnstile_site', 'telegram_chat_ids'];
         $old = S::all();
         $new = [];
         foreach ($keys as $k) {
-            $v = trim((string) $p->getPost($k));
+            $v = trim((string) ($post[$k] ?? ''));
             if ($old[$k] !== $v) {
                 $new[$k] = $v;
             }
