@@ -299,3 +299,50 @@ add dst-address=IP_SERVER port=2055 version=5
 | Perangkat tampil sebagai IP (bukan nama) | Perangkat tidak punya lease DHCP/sesi hotspot/PPP; peta nama diperbarui tiap 60 detik dari lease DHCP. |
 
 Yang dihitung: hanya trafik antara perangkat LAN (alamat privat atau terdaftar di DHCP/hotspot/PPP) dan alamat luar (internet). Trafik antar-perangkat LAN dan trafik ke/dari alamat router sendiri tidak dihitung.
+
+---
+
+## Grup Perangkat — blokir / limit / reset serentak lintas router (v1.5.0)
+
+**Menu:** *Grup Perangkat*. Admin membuat grup, mengisi anggota, dan mengatur jadwal; operator hanya menjalankan aksi (blokir, buka, limit, reset, sinkron).
+
+### Prasyarat
+1. Jalankan migrasi **000010** lewat menu *Migrasi Database*.
+2. User API di router **harus punya policy `write`** (selain `read`, `api`). Tanpa itu aksi gagal dengan pesan "not enough permissions" dan muncul peringatan `group_sync`.
+   ```
+   /user group add name=mtm-api policy=read,write,api,test
+   /user set monitor group=mtm-api
+   ```
+3. Poller harus berjalan (cron / `--loop`): dari situlah jadwal dievaluasi dan aturan dijaga tetap sinkron (maks. beberapa detik sampai 1 menit).
+4. Aktifkan **Lacak perangkat** di Pengaturan bila ingin memakai fitur impor (daftar kandidat diambil dari tabel DHCP/Hotspot/PPP yang di-refresh poller tiap 60 dtk).
+
+### Cara kerja di router
+Semua objek buatan aplikasi diberi komentar `mtm-grp:<id grup>:<MAC>:<jenis>` sehingga aman dibedakan dari aturan Anda sendiri dan tidak pernah menyentuhnya.
+- **Blokir** → dua aturan `/ip firewall filter` chain `forward` aksi `drop`: berdasarkan `src-mac-address` (jenis `m`) dan `dst-address` bila IP diketahui (jenis `d`). Diletakkan di paling atas (`place-before`). Sesi hotspot aktif perangkat itu otomatis di-kick.
+- **Limit** → `/queue simple` per perangkat (`target=IP/32`, `max-limit=upload/download`), jenis `q`. Limit berlaku **per perangkat**, bukan total grup.
+- **Normal/Reset** → seluruh objek `mtm-grp:` milik grup dihapus dari router.
+- **IP perangkat** dicari dari peta DHCP/Hotspot/PPP, lalu ARP berdasarkan MAC. Jika IP berubah, aturan mengikuti otomatis. Jika IP belum diketahui, blokir tetap bekerja lewat MAC, sedangkan limit menunggu sampai perangkat terlihat (tidak pernah memakai IP lama agar tidak mengenai perangkat lain).
+
+### Prioritas status
+Status efektif = aksi manual + jadwal yang sedang aktif: **blokir > limit > normal**. Bila beberapa limit aktif, dipakai yang terkecil per arah. *Buka blokir/limit* hanya membatalkan aksi manual; jadwal yang sedang berjalan tetap berlaku. *Reset* membatalkan aksi manual, menonaktifkan semua jadwal, dan menghapus objek di router.
+
+### Jadwal
+Pilih aksi (blokir/limit), hari, jam mulai–selesai (zona waktu server). Jam selesai ≤ mulai berarti melewati tengah malam (hari yang dihitung adalah hari mulai). Contoh: Sen–Jum 22:00–05:00 limit 1 Mbps.
+
+### Aturan & batasan
+- Satu perangkat (router + MAC) hanya boleh di **satu grup**.
+- Menghapus anggota/grup langsung melepas aturannya dari router; jika router sedang mati, dibersihkan otomatis saat terjangkau lagi (selama grup masih ada atau flag pembersihan aktif). Grup di tong sampah tidak diberlakukan; memulihkannya memberlakukan kembali statusnya.
+- **FastTrack:** trafik yang di-FastTrack melewati Simple Queue sehingga limit tidak efektif. Tambahkan pengecualian pada aturan fasttrack Anda atau nonaktifkan fasttrack untuk jaringan yang dibatasi. Blokir (firewall filter drop) tidak terpengaruh.
+- Perangkat dengan MAC acak/privat (Wi-Fi Private Address) dapat berganti MAC; daftarkan MAC yang sedang dipakai.
+- Aturan blokir berdasarkan MAC bekerja pada trafik yang melewati router (chain forward); perangkat tetap bisa mengakses router itu sendiri (chain input) kecuali Anda menambah aturan sendiri.
+
+### Trafik per grup
+Tab *Trafik* pada grup, kartu *Grup perangkat — hari ini* di Dashboard, dan tabel *Trafik per grup perangkat* di Laporan Trafik. Data berasal dari rekap harian trafik perangkat (butuh Lacak perangkat; Traffic Flow memberi cakupan paling lengkap). Perangkat yang tercatat dari beberapa sumber tidak dihitung ganda.
+
+### Pemecahan masalah
+| Gejala | Penyebab / solusi |
+|---|---|
+| Status anggota ⚠ "Menunggu IP" | Perangkat belum terlihat di DHCP/ARP router; limit dipasang otomatis saat muncul. |
+| "not enough permissions" | API user belum punya policy `write`. |
+| "Router tidak terjangkau" | Router offline; aturan diterapkan otomatis saat polling berhasil. |
+| Limit tidak terasa | Trafik di-FastTrack, atau ada queue lain yang lebih dulu cocok. |

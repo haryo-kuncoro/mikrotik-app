@@ -29,6 +29,11 @@ class Access extends BaseConfig
         'alert.view'        => ['admin', 'operator'],
         'alert.ack'         => ['admin', 'operator'],
 
+        // Grup perangkat: lihat & jalankan aksi (admin, operator); kelola grup/anggota/jadwal (admin)
+        'group.view'        => ['admin', 'operator'],
+        'group.act'         => ['admin', 'operator'],
+        'group.manage'      => ['admin'],
+
         // Pengelolaan MikroTik
         'router.manage'     => ['admin'],              // tambah/ubah/hapus router
         'router.control'    => ['admin', 'operator'],  // putus pengguna aktif, aktif/nonaktif interface

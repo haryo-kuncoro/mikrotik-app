@@ -120,6 +120,7 @@ class ReportBuilder
         $topIf = array_slice($topIf, 0, 10);
 
         $topDevices = self::topDevices($routerId, date('Y-m-d', $start), date('Y-m-d', $end));
+        $topGroups  = self::topGroups(date('Y-m-d', $start), date('Y-m-d', $end));
 
         $tot = ['rx' => 0, 'tx' => 0, 'rx_peak' => 0, 'tx_peak' => 0, 'cpu_max' => 0];
         foreach ($rows as $r) {
@@ -133,8 +134,23 @@ class ReportBuilder
 
         return [
             'period' => $period, 'period_label' => self::PERIODS[$period], 'title' => $title, 'from' => date('Y-m-d', $start), 'to' => date('Y-m-d', $end),
-            'rows' => array_values($rows), 'totals' => $tot, 'per_router' => $perRouter, 'top_interfaces' => $topIf, 'top_devices' => $topDevices,
+            'rows' => array_values($rows), 'totals' => $tot, 'per_router' => $perRouter, 'top_interfaces' => $topIf, 'top_devices' => $topDevices, 'top_groups' => $topGroups,
         ];
+    }
+
+    /** Trafik per grup perangkat (lintas router) pada periode. @return list<array<string,mixed>> */
+    public static function topGroups(string $from, string $to, int $limit = 10): array
+    {
+        $tot = GroupStats::byGroup($from, $to);
+        $out = [];
+        $gs  = db_connect()->table('device_groups g')->select('g.id,g.nama,g.eff_state,(SELECT COUNT(*) FROM device_group_members m WHERE m.group_id=g.id) AS n', false)->where('g.deleted_at', null)->get()->getResultArray();
+        foreach ($gs as $g) {
+            $t = $tot[(int) $g['id']] ?? ['down' => 0, 'up' => 0];
+            $out[] = ['id' => (int) $g['id'], 'nama' => $g['nama'], 'state' => $g['eff_state'], 'members' => (int) $g['n'], 'down' => $t['down'], 'up' => $t['up'], 'total' => $t['down'] + $t['up']];
+        }
+        usort($out, static fn ($a, $b) => $b['total'] <=> $a['total']);
+
+        return array_slice($out, 0, $limit);
     }
 
     /**

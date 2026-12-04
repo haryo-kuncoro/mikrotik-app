@@ -38,6 +38,7 @@ $menu = static function (string $href, string $icon, string $label, array $activ
             <div class="side-label">Monitoring</div>
             <?= $menu('dashboard', 'speedometer2', 'Dashboard', ['dashboard'], 'dashboard.view') ?>
             <?= $menu('router', 'hdd-network', 'Router MikroTik', ['router'], 'router.view') ?>
+            <?= $menu('grup', 'collection', 'Grup Perangkat', ['grup'], 'group.view') ?>
             <?= $menu('laporan', 'bar-chart-line', 'Laporan Trafik', ['laporan'], 'report.view') ?>
             <?= $menu('log', 'journal-text', 'Log Router', ['log'], 'log.view') ?>
             <?= $menu('peringatan', 'bell', 'Peringatan', ['peringatan'], 'alert.view', $alertN) ?>

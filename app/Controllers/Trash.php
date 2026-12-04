@@ -5,13 +5,19 @@ namespace App\Controllers;
 use App\Libraries\Audit;
 use Config\Access;
 
-/** Tong sampah untuk data yang dihapus (soft delete): pengguna & router. */
+/** Tong sampah untuk data yang dihapus (soft delete): pengguna, router & grup perangkat. */
 class Trash extends BaseController
 {
     private const MODULES = [
         'router' => ['table' => 'routers', 'label' => 'Router', 'name' => 'nama', 'sub' => 'host'],
         'user'   => ['table' => 'users', 'label' => 'Pengguna', 'name' => 'nama', 'sub' => 'username'],
+        'group'  => ['table' => 'device_groups', 'label' => 'Grup Perangkat', 'name' => 'nama', 'sub' => 'deskripsi'],
     ];
+
+    private static function auditModule(string $mod): string
+    {
+        return ['user' => 'pengguna', 'group' => 'grup'][$mod] ?? 'router';
+    }
 
     public function index()
     {
@@ -73,7 +79,7 @@ class Trash extends BaseController
         $label = $row[$cfg['name']];
 
         $db->table($cfg['table'])->where('id', $row['id'])->update(['deleted_at' => null, 'updated_at' => date('Y-m-d H:i:s')]);
-        Audit::log('pulihkan', $mod === 'user' ? 'pengguna' : 'router', $label, "Memulihkan {$cfg['label']} '{$label}' dari tong sampah");
+        Audit::log('pulihkan', self::auditModule($mod), $label, "Memulihkan {$cfg['label']} '{$label}' dari tong sampah");
 
         return $this->ok("{$cfg['label']} '{$label}' berhasil dipulihkan.", 'tong-sampah?modul=' . $mod);
     }
@@ -89,9 +95,13 @@ class Trash extends BaseController
                 $db->table($t)->where('router_id', $row['id'])->delete();
             }
         }
+        if ($mod === 'group') {
+            $db->table('device_group_members')->where('group_id', $row['id'])->delete();
+            $db->table('device_group_schedules')->where('group_id', $row['id'])->delete();
+        }
         $db->table($cfg['table'])->where('id', $row['id'])->delete();
         $db->transComplete();
-        Audit::log('hapus_permanen', $mod === 'user' ? 'pengguna' : 'router', $label, "Menghapus permanen {$cfg['label']} '{$label}'" . ($mod === 'router' ? ' beserta seluruh data trafik/log' : ''));
+        Audit::log('hapus_permanen', self::auditModule($mod), $label, "Menghapus permanen {$cfg['label']} '{$label}'" . ($mod === 'router' ? ' beserta seluruh data trafik/log' : ''));
 
         return $this->ok("{$cfg['label']} '{$label}' dihapus permanen.", 'tong-sampah?modul=' . $mod);
     }
@@ -111,11 +121,15 @@ class Trash extends BaseController
                 $db->table($t)->whereIn('router_id', $ids)->delete();
             }
         }
+        if ($ids && $mod === 'group') {
+            $db->table('device_group_members')->whereIn('group_id', $ids)->delete();
+            $db->table('device_group_schedules')->whereIn('group_id', $ids)->delete();
+        }
         if ($ids) {
             $db->table($cfg['table'])->whereIn('id', $ids)->delete();
         }
         $db->transComplete();
-        Audit::log('kosongkan_sampah', $mod === 'user' ? 'pengguna' : 'router', null, 'Mengosongkan tong sampah ' . $cfg['label'] . ' (' . count($ids) . ' data)');
+        Audit::log('kosongkan_sampah', self::auditModule($mod), null, 'Mengosongkan tong sampah ' . $cfg['label'] . ' (' . count($ids) . ' data)');
 
         return $this->ok(count($ids) . ' data dihapus permanen.', 'tong-sampah?modul=' . $mod);
     }

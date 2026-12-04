@@ -48,6 +48,12 @@ class Poller
             return $summary;
         }
 
+        try {
+            GroupEnforcer::tick(); // jadwal grup perangkat → status efektif (notifikasi bila berubah)
+        } catch (\Throwable $e) {
+            log_message('warning', 'Tick grup gagal: ' . $e->getMessage());
+        }
+
         $dir = WRITEPATH . 'locks';
         if (! is_dir($dir)) {
             mkdir($dir, 0750, true);
@@ -121,6 +127,13 @@ class Poller
                 }
             }
             $devRaw = Settings::bool('track_devices') ? $this->fetchDevices($api, $rid) : null;
+            try {
+                if (GroupEnforcer::needsSync($rid)) {
+                    GroupEnforcer::syncRouter($api, $r); // pakai koneksi yang sama: tanpa login tambahan
+                }
+            } catch (\Throwable $e) {
+                log_message('warning', 'Sinkron grup router #' . $rid . ' gagal: ' . $e->getMessage());
+            }
             if ($this->keepOpen) {
                 $this->conns[$rid] = $api;
             } else {
@@ -287,7 +300,7 @@ class Poller
         $out['ppp']     = $try(fn () => array_slice($api->comm('/ppp/active/print', ['.proplist' => 'name,service,address,caller-id']), 0, 5000));
 
         // Peta IP→perangkat untuk Traffic Flow (cukup tiap 60 detik; lease bisa ribuan baris)
-        if (Settings::bool('flow_enabled') && cache()->get('devmap_sync_' . $rid) === null) {
+        if (Settings::bool('track_devices') && cache()->get('devmap_sync_' . $rid) === null) {
             $out['leases'] = $try(fn () => array_slice($api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name'], ['?status=bound']), 0, 5000));
             $out['addrs']  = $try(fn () => $api->comm('/ip/address/print', ['.proplist' => 'address']));
             $out['map_due'] = true;

@@ -55,6 +55,27 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->post('router/(:num)/aksi/(:segment)', 'RouterLive::action/$1/$2', ['filter' => 'perm:router.control']);
     $routes->get('router/(:num)/grafik', 'RouterLive::chart/$1', ['filter' => 'perm:router.view']);
 
+    // Grup perangkat (lintas router)
+    $routes->get('grup', 'Groups::index', ['filter' => 'perm:group.view']);
+    $routes->get('grup/baru', 'Groups::create', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/simpan', 'Groups::store', ['filter' => 'perm:group.manage']);
+    $routes->get('grup/(:num)', 'Groups::show/$1', ['filter' => 'perm:group.view']);
+    $routes->get('grup/(:num)/ubah', 'Groups::edit/$1', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/ubah', 'Groups::update/$1', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/hapus', 'Groups::delete/$1', ['filter' => 'perm:group.manage']);
+    $routes->get('grup/(:num)/impor', 'Groups::import/$1', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/impor', 'Groups::importSave/$1', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/anggota/tambah', 'Groups::memberAdd/$1', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/anggota/(:num)/hapus', 'Groups::memberRemove/$1/$2', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/jadwal/tambah', 'Groups::scheduleAdd/$1', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/jadwal/(:num)/hapus', 'Groups::scheduleDelete/$1/$2', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/jadwal/(:num)/toggle', 'Groups::scheduleToggle/$1/$2', ['filter' => 'perm:group.manage']);
+    $routes->post('grup/(:num)/blokir', 'Groups::block/$1', ['filter' => 'perm:group.act']);
+    $routes->post('grup/(:num)/buka', 'Groups::unblock/$1', ['filter' => 'perm:group.act']);
+    $routes->post('grup/(:num)/limit', 'Groups::limit/$1', ['filter' => 'perm:group.act']);
+    $routes->post('grup/(:num)/reset', 'Groups::reset/$1', ['filter' => 'perm:group.act']);
+    $routes->post('grup/(:num)/sinkron', 'Groups::sync/$1', ['filter' => 'perm:group.act']);
+
     // Laporan
     $routes->get('laporan', 'Reports::index', ['filter' => 'perm:report.view']);
     $routes->get('laporan/data', 'Reports::data', ['filter' => 'perm:report.view']);

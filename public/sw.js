@@ -2,7 +2,7 @@
  * Prinsip keamanan: HANYA aset statis (/assets/) yang disimpan di cache.
  * Halaman HTML, JSON/AJAX, dan semua request non-GET selalu lewat jaringan — data monitoring tidak pernah di-cache.
  * Saat offline, halaman navigasi diganti halaman offline.html. */
-const VERSION = 'mtm-v1.4.0';
+const VERSION = 'mtm-v1.5.0';
 const STATIC_CACHE = VERSION + '-static';
 const SCOPE_URL = new URL(self.registration.scope);
 const OFFLINE_URL = new URL('offline.html', SCOPE_URL).toString();

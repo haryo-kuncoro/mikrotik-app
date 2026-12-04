@@ -1,4 +1,4 @@
-# MikroTik Monitor v1.4.1
+# MikroTik Monitor v1.5.0
 
 Website pengelolaan & monitoring MikroTik — **CodeIgniter 4.7**, PHP ≥ 8.2, MySQL/MariaDB, Bootstrap 5.3, Bootstrap Icons, SweetAlert2, Chart.js.
 Tema light + navy-blue + orange, glassmorphism ringan (tanpa animasi berat), mode gelap.
@@ -62,3 +62,4 @@ Perintah CLI: `php spark mikrotik:poll [--force] [--loop 55]`. **Disarankan** cr
 - v1.3.1: tata letak dashboard — Status router dipendekkan (gulir bila router banyak); "Perangkat tersibuk sekarang" dan "Interface tersibuk" dipindah di bawahnya, Peringatan & Log berisiko di kolom kanan.
 - v1.4.0: IP Accounting (tidak ada di RouterOS v7) diganti **Traffic Flow**. Collector `php spark mikrotik:flow` (jalankan sebagai layanan systemd) menerima NetFlow v5 lewat UDP dan memberi trafik per perangkat DHCP/LAN hampir realtime; status di Sistem → Pengaturan. Migrasi baru `AddTrafficFlow` wajib dijalankan. Setting lama `device_accounting` tidak dipakai lagi. Langkah konfigurasi lengkap di PANDUAN-MIKROTIK.md → "Traffic Flow".
 - v1.4.1: hanya dokumentasi — PANDUAN-MIKROTIK.md (Traffic Flow) kini mencakup: collector wajib berjalan sebagai user web (bukan root), cron penjaga dengan `flock` di `writable/locks`, contoh aaPanel (Supervisor/Cron), aturan firewall inbound UDP, dan tabel pemecahan masalah tambahan.
+- v1.5.0: **Grup Perangkat** — kumpulkan perangkat (MAC + hostname + IP) dari beberapa router dalam satu grup. Aksi serentak: blokir, buka, limit bandwidth per perangkat, reset, sinkron ulang; jadwal otomatis (termasuk lewat tengah malam); impor massal dari DHCP/Hotspot/PPP; trafik per grup (halaman grup, kartu dashboard, Laporan Trafik); notifikasi Telegram & audit log; grup ikut tong sampah. Admin mengelola penuh, operator hanya menjalankan aksi. **Wajib menjalankan migrasi 000010** (menu Migrasi Database) dan API user router memakai policy `write`. Lihat bagian "Grup Perangkat" di PANDUAN-MIKROTIK.md.

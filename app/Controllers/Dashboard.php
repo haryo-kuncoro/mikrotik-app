@@ -163,6 +163,7 @@ class Dashboard extends BaseController
             'alerts'   => $alerts,
             'top_if'   => $topIf,
             'top_now'  => $this->topNow($routers),
+            'groups'   => \App\Libraries\ReportBuilder::topGroups(date('Y-m-d'), date('Y-m-d'), 5),
         ];
     }
 }

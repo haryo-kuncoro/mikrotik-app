@@ -77,6 +77,12 @@
                 </div>
             </div>
         </div>
+        <?php if (can('group.view')): ?>
+        <div class="card mt-3">
+            <div class="card-header"><i class="bi bi-collection text-accent"></i> Grup perangkat — hari ini <a class="ms-auto small" href="<?= base_url('grup') ?>">Kelola</a></div>
+            <div class="table-responsive"><table class="table table-sm mb-0"><tbody id="tblGroups"><tr><td class="empty">Memuat…</td></tr></tbody></table></div>
+        </div>
+        <?php endif; ?>
     </div>
     <div class="col-xl-5">
         <div class="card mb-3">
@@ -141,6 +147,8 @@
             return '<li class="list-group-item bg-transparent"><div class="small text-secondary">' + App.esc(l.time) + ' · ' + App.esc(l.nama || '') + ' · ' + App.esc(l.topics) + '</div><div class="cell-wrap">' + App.esc(l.message) + '</div></li>';
         }).join('') : '<li class="list-group-item bg-transparent empty"><i class="bi bi-shield-check"></i>Tidak ada log berisiko.</li>';
 
+        var gr = d.groups || [], gst = { blocked: ['danger', 'Diblokir'], limited: ['warning', 'Dibatasi'], normal: ['success', 'Normal'] }, tg = document.getElementById('tblGroups');
+        if (tg) tg.innerHTML = gr.length ? gr.map(function (g) { var c = gst[g.state] || gst.normal; return '<tr><td><a class="fw-semibold text-decoration-none" href="<?= base_url('grup') ?>/' + g.id + '">' + App.esc(g.nama) + '</a><div class="small text-secondary">' + g.members + ' perangkat</div></td><td><span class="badge badge-soft-' + c[0] + '">' + c[1] + '</span></td><td class="text-end small">↓ ' + App.bytes(g.down) + '<br>↑ ' + App.bytes(g.up) + '</td></tr>'; }).join('') : '<tr><td class="empty">Belum ada grup.</td></tr>';
         var tn = d.top_now || { rows: [], age: null };
         document.getElementById('nowAge').textContent = tn.age === null ? '' : tn.age + ' dtk lalu';
         document.getElementById('tblNow').innerHTML = tn.rows.length ? tn.rows.map(function (x) {
