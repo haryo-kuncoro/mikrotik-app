@@ -21,7 +21,7 @@ class Reports extends BaseController
 
     public function index()
     {
-        $routers = db_connect()->table('routers')->select('id,nama')->where('deleted_at', null)->orderBy('nama')->get()->getResultArray();
+        $routers = \App\Libraries\RouterScope::apply(db_connect()->table('routers')->select('id,nama')->where('deleted_at', null), 'id')->orderBy('nama')->get()->getResultArray();
 
         return view('reports/index', ['routers' => $routers, 'periods' => ReportBuilder::PERIODS]);
     }

@@ -31,6 +31,7 @@ class Charts
             // Gunakan rekap per jam (permanen) agar ringan
             $b = $db->table('metrics_hourly')->where('hour_start >=', date('Y-m-d H:00:00', $from));
             $routerId ? $b->where('router_id', $routerId) : null;
+            \App\Libraries\RouterScope::apply($b, 'router_id');
             foreach ($b->get()->getResultArray() as $r) {
                 $k = (int) floor(strtotime($r['hour_start']) / $step) * $step;
                 $buckets[$k] ??= $init();
@@ -44,6 +45,7 @@ class Charts
             }
             $b = $db->table('traffic_hourly')->where('is_total', 1)->where('hour_start >=', date('Y-m-d H:00:00', $from));
             $routerId ? $b->where('router_id', $routerId) : null;
+            \App\Libraries\RouterScope::apply($b, 'router_id');
             foreach ($b->get()->getResultArray() as $r) {
                 $k = (int) floor(strtotime($r['hour_start']) / $step) * $step;
                 $buckets[$k] ??= $init();
@@ -67,6 +69,7 @@ class Charts
             $b = $db->table('router_metrics')->select('router_id,cpu_load,mem_used,mem_total,active_hotspot,active_ppp,dhcp_leases,rx_bps,tx_bps,recorded_at')
                 ->where('recorded_at >=', date('Y-m-d H:i:s', $from))->orderBy('recorded_at', 'ASC');
             $routerId ? $b->where('router_id', $routerId) : null;
+            \App\Libraries\RouterScope::apply($b, 'router_id');
             $tmp = [];
             foreach ($b->get()->getResultArray() as $r) {
                 $k = (int) floor(strtotime($r['recorded_at']) / $step) * $step;

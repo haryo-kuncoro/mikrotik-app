@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Libraries\Audit;
 use App\Libraries\GroupEnforcer;
 use App\Libraries\GroupStats;
+use App\Libraries\RouterScope;
 
 /** Grup perangkat lintas router: blokir, limit bandwidth, reset, jadwal. */
 class Groups extends BaseController
@@ -16,9 +17,13 @@ class Groups extends BaseController
         $db = db_connect();
         $q  = trim((string) $this->request->getGet('q'));
         $b  = $db->table('device_groups g')->where('g.deleted_at', null)
-            ->select('g.*, (SELECT COUNT(*) FROM device_group_members m WHERE m.group_id = g.id) AS n_members,'
-                . ' (SELECT COUNT(DISTINCT m.router_id) FROM device_group_members m WHERE m.group_id = g.id) AS n_routers,'
-                . ' (SELECT COUNT(*) FROM device_group_members m WHERE m.group_id = g.id AND m.applied_state = g.eff_state) AS n_synced', false);
+            ->select('g.*, (SELECT COUNT(*) FROM device_group_members m WHERE m.group_id = g.id' . RouterScope::sql('m.router_id') . ') AS n_members,'
+                . ' (SELECT COUNT(DISTINCT m.router_id) FROM device_group_members m WHERE m.group_id = g.id' . RouterScope::sql('m.router_id') . ') AS n_routers,'
+                . ' (SELECT COUNT(*) FROM device_group_members m WHERE m.group_id = g.id AND m.applied_state = g.eff_state' . RouterScope::sql('m.router_id') . ') AS n_synced', false);
+        if (RouterScope::restricted()) { // grup kosong atau yang punya anggota di router miliknya
+            $b->groupStart()->where('NOT EXISTS (SELECT 1 FROM device_group_members x WHERE x.group_id = g.id)', null, false)
+                ->orWhere('EXISTS (SELECT 1 FROM device_group_members x WHERE x.group_id = g.id' . RouterScope::sql('x.router_id') . ')', null, false)->groupEnd();
+        }
         if ($q !== '') {
             $b->groupStart()->like('g.nama', $q)->orLike('g.deskripsi', $q)->groupEnd();
         }
@@ -55,12 +60,20 @@ class Groups extends BaseController
 
     public function edit(int $id)
     {
-        return view('groups/form', ['group' => $this->groupOr404($id)]);
+        $g = $this->groupOr404($id);
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
+
+        return view('groups/form', ['group' => $g]);
     }
 
     public function update(int $id)
     {
         $g = $this->groupOr404($id);
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
         $d = $this->collect($id);
         if (is_string($d)) {
             return $this->fail($d, '', true);
@@ -74,6 +87,9 @@ class Groups extends BaseController
     public function delete(int $id)
     {
         $g       = $this->groupOr404($id);
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
         $routers = GroupEnforcer::routerIds($id);
         db_connect()->table('device_groups')->where('id', $id)->update(['deleted_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
         $res = GroupEnforcer::applyRouters($routers); // hapus aturan/queue milik grup ini dari router
@@ -97,16 +113,18 @@ class Groups extends BaseController
         $tab = in_array($this->request->getGet('tab'), ['anggota', 'jadwal', 'trafik'], true) ? $this->request->getGet('tab') : 'anggota';
         $days = in_array((int) $this->request->getGet('hari'), [1, 7, 30, 90], true) ? (int) $this->request->getGet('hari') : 7;
 
-        $members = $db->table('device_group_members m')->select('m.*, r.nama AS router_nama, r.status AS router_status')->join('routers r', 'r.id = m.router_id', 'left')
-            ->where('m.group_id', $id)->orderBy('r.nama')->orderBy('m.hostname')->get()->getResultArray();
+        $mb = $db->table('device_group_members m')->select('m.*, r.nama AS router_nama, r.status AS router_status')->join('routers r', 'r.id = m.router_id', 'left')
+            ->where('m.group_id', $id);
+        $members = RouterScope::apply($mb, 'm.router_id')->orderBy('r.nama')->orderBy('m.hostname')->get()->getResultArray();
+        $hidden  = $this->memberCount($id) - count($members); // anggota di router lain (disembunyikan)
         $schedules = $db->table('device_group_schedules')->where('group_id', $id)->orderBy('start_time')->get()->getResultArray();
         $traffic   = [];
         if ($tab === 'trafik') {
             $traffic = GroupStats::byMember(date('Y-m-d', time() - ($days - 1) * 86400), date('Y-m-d'), $id);
         }
-        $routers = $db->table('routers')->select('id,nama')->where('deleted_at', null)->orderBy('nama')->get()->getResultArray();
+        $routers = RouterScope::apply($db->table('routers')->select('id,nama')->where('deleted_at', null), 'id')->orderBy('nama')->get()->getResultArray();
 
-        return view('groups/show', ['g' => $g, 'tab' => $tab, 'members' => $members, 'schedules' => $schedules, 'traffic' => $traffic, 'days' => $days, 'routers' => $routers]);
+        return view('groups/show', ['full' => $this->isFull($id), 'hidden' => $hidden, 'g' => $g, 'tab' => $tab, 'members' => $members, 'schedules' => $schedules, 'traffic' => $traffic, 'days' => $days, 'routers' => $routers]);
     }
 
     // ------------------------------------------------------------------ anggota
@@ -115,14 +133,17 @@ class Groups extends BaseController
     {
         $g   = $this->groupOr404($id);
         $db  = db_connect();
-        $routers = $db->table('routers')->select('id,nama')->where('deleted_at', null)->orderBy('nama')->get()->getResultArray();
+        $routers = RouterScope::apply($db->table('routers')->select('id,nama')->where('deleted_at', null), 'id')->orderBy('nama')->get()->getResultArray();
         $rid = (int) $this->request->getGet('router') ?: (int) ($routers[0]['id'] ?? 0);
+        if ($rid && ! RouterScope::allows($rid)) {
+            $rid = (int) ($routers[0]['id'] ?? 0);
+        }
         $q   = trim((string) $this->request->getGet('q'));
         $src = (string) $this->request->getGet('sumber');
 
         $b = $db->table('device_ip_map')->where('router_id', $rid)->where('source !=', 'self')->where('mac IS NOT NULL', null, false)->where("mac != ''", null, false)
             ->where("mac NOT IN (SELECT mac FROM device_group_members WHERE router_id = {$rid})", null, false);
-        if (in_array($src, ['dhcp', 'hotspot', 'ppp'], true)) {
+        if (in_array($src, ['dhcp', 'hotspot', 'ppp', 'arp'], true)) {
             $b->where('source', $src);
         }
         if ($q !== '') {
@@ -199,6 +220,9 @@ class Groups extends BaseController
         if (! $m) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
+        if (! RouterScope::allows((int) $m['router_id'])) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
         db_connect()->table('device_group_members')->where('id', $mid)->delete();
         Audit::log('hapus_anggota', 'grup', $g['nama'], "Mengeluarkan perangkat {$m['mac']} ({$m['hostname']}) dari grup '{$g['nama']}'");
         $res = GroupEnforcer::applyRouters([(int) $m['router_id']]); // lepas blokir/limit perangkat ini
@@ -255,6 +279,9 @@ class Groups extends BaseController
     public function sync(int $id)
     {
         $g = $this->groupOr404($id);
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
         GroupEnforcer::tick(true);
         $res = GroupEnforcer::applyGroup($id);
         Audit::log('sinkron', 'grup', $g['nama'], "Sinkron ulang grup '{$g['nama']}' ke router");
@@ -267,6 +294,9 @@ class Groups extends BaseController
     public function scheduleAdd(int $id)
     {
         $g = $this->groupOr404($id);
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
         $p = $this->request;
         $action = (string) $p->getPost('action');
         $days   = array_values(array_unique(array_filter(array_map('intval', (array) $p->getPost('days')), static fn ($d) => $d >= 1 && $d <= 7)));
@@ -300,6 +330,9 @@ class Groups extends BaseController
     public function scheduleDelete(int $id, int $sid)
     {
         $g = $this->groupOr404($id);
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
         db_connect()->table('device_group_schedules')->where('id', $sid)->where('group_id', $id)->delete();
         Audit::log('hapus_jadwal', 'grup', $g['nama'], "Menghapus jadwal #{$sid} grup '{$g['nama']}'");
 
@@ -309,6 +342,9 @@ class Groups extends BaseController
     public function scheduleToggle(int $id, int $sid)
     {
         $g  = $this->groupOr404($id);
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
         $db = db_connect();
         $s  = $db->table('device_group_schedules')->where('id', $sid)->where('group_id', $id)->get()->getRowArray();
         if (! $s) {
@@ -325,6 +361,9 @@ class Groups extends BaseController
     /** @param array<string,mixed> $update */
     private function act(array $g, array $update, string $auditAction, string $desc, string $okMsg)
     {
+        if ($r = $this->needFull($g)) {
+            return $r;
+        }
         db_connect()->table('device_groups')->where('id', $g['id'])->update($update + ['updated_at' => date('Y-m-d H:i:s')]);
         GroupEnforcer::tick(true);
         $res = GroupEnforcer::applyGroup((int) $g['id']);
@@ -360,6 +399,29 @@ class Groups extends BaseController
         return implode(' ', array_map(static fn ($r) => "[{$r['nama']}: {$r['msg']}]", $res));
     }
 
+    /** Semua anggota grup berada di router milik pengguna (atau pengguna tanpa batasan)? */
+    private function isFull(int $gid): bool
+    {
+        $ids = RouterScope::ids();
+        if ($ids === null) {
+            return true;
+        }
+        $b = db_connect()->table('device_group_members')->where('group_id', $gid);
+        $ids ? $b->whereNotIn('router_id', $ids) : null;
+
+        return $b->countAllResults() === 0;
+    }
+
+    /** Aksi seluruh-grup (blokir/limit/reset/jadwal/ubah/hapus) hanya bila grup tidak menyentuh router di luar akses pengguna. */
+    private function needFull(array $g)
+    {
+        if ($this->isFull((int) $g['id'])) {
+            return null;
+        }
+
+        return $this->fail('Grup ini juga memiliki perangkat di router di luar akses Anda, sehingga aksi untuk seluruh grup (blokir, limit, reset, jadwal, ubah, hapus) hanya bisa dilakukan akun tanpa batasan router. Anda tetap dapat menambah/mengeluarkan perangkat di router Anda.', 'grup/' . $g['id']);
+    }
+
     private function memberCount(int $id): int
     {
         return db_connect()->table('device_group_members')->where('group_id', $id)->countAllResults();
@@ -370,6 +432,13 @@ class Groups extends BaseController
         $g = db_connect()->table('device_groups')->where('id', $id)->where('deleted_at', null)->get()->getRowArray();
         if (! $g) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('Grup tidak ditemukan.');
+        }
+        if (RouterScope::restricted()) {
+            $total = db_connect()->table('device_group_members')->where('group_id', $id)->countAllResults();
+            $mine  = RouterScope::apply(db_connect()->table('device_group_members')->where('group_id', $id), 'router_id')->countAllResults();
+            if ($total > 0 && $mine === 0) {
+                throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('Grup tidak ditemukan.');
+            }
         }
 
         return $g;

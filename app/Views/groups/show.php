@@ -1,6 +1,6 @@
 <?php
 use App\Libraries\GroupEnforcer;
-$act = can('group.act'); $mng = can('group.manage');
+$act = can('group.act') && $full; $mng = can('group.manage'); $mngAll = $mng && $full;
 $base = base_url('grup/' . $g['id']);
 $dn = [1 => 'Sen', 2 => 'Sel', 3 => 'Rab', 4 => 'Kam', 5 => 'Jum', 6 => 'Sab', 7 => 'Min'];
 $form = static fn (string $path, string $label, string $icon, string $cls, string $confirm = '', string $title = '', bool $danger = false) =>
@@ -10,6 +10,7 @@ $form = static fn (string $path, string $label, string $icon, string $cls, strin
 <?= $this->section('title') ?><?= esc($g['nama']) ?><?= $this->endSection() ?>
 <?= $this->section('actions') ?><a class="btn btn-outline-secondary btn-sm" href="<?= base_url('grup') ?>"><i class="bi bi-arrow-left me-1"></i>Semua grup</a><?= $this->endSection() ?>
 <?= $this->section('content') ?>
+<?php if (! $full): ?><div class="alert alert-warning small"><i class="bi bi-shield-lock me-1"></i>Grup ini juga memiliki <b><?= (int) $hidden ?></b> perangkat di router di luar akses akun Anda (disembunyikan). Anda dapat menambah/mengeluarkan perangkat di router Anda, tetapi aksi untuk seluruh grup (blokir, limit, reset, jadwal, ubah, hapus) hanya bisa dilakukan akun tanpa batasan router agar router lain tidak ikut terpengaruh.</div><?php endif; ?>
 <div class="card mb-3"><div class="card-body d-flex flex-wrap gap-3 justify-content-between align-items-center">
     <div>
         <div class="d-flex align-items-center gap-2 mb-1"><?= view('groups/_state', ['state' => $g['eff_state']]) ?>
@@ -59,19 +60,19 @@ $form = static fn (string $path, string $label, string $icon, string $cls, strin
 <?php elseif ($tab === 'jadwal'): ?>
 <div class="row g-3">
 <div class="col-lg-7"><div class="card"><div class="table-responsive"><table class="table">
-    <thead><tr><th>Aksi</th><th>Hari</th><th>Jam</th><th>Status</th><?php if ($mng): ?><th class="text-end">Aksi</th><?php endif; ?></tr></thead><tbody>
+    <thead><tr><th>Aksi</th><th>Hari</th><th>Jam</th><th>Status</th><?php if ($mngAll): ?><th class="text-end">Aksi</th><?php endif; ?></tr></thead><tbody>
     <?php foreach ($schedules as $s): ?>
         <tr><td><?= $s['action'] === 'block' ? '<span class="badge badge-soft-danger">Blokir</span>' : '<span class="badge badge-soft-warning">Limit</span><div class="small text-secondary">↓ ' . esc(GroupEnforcer::fmtKbps((int) $s['limit_down_kbps'])) . ' · ↑ ' . esc(GroupEnforcer::fmtKbps((int) $s['limit_up_kbps'])) . '</div>' ?></td>
             <td class="small"><?= esc(implode(', ', array_map(static fn ($d) => $dn[(int) $d] ?? $d, explode(',', $s['days'])))) ?></td>
             <td class="mono small"><?= esc($s['start_time']) ?>–<?= esc($s['end_time']) ?><?= $s['end_time'] <= $s['start_time'] ? ' <span class="text-secondary">(lewat tengah malam)</span>' : '' ?></td>
             <td><?= $s['is_active'] ? '<span class="badge badge-soft-success">Aktif</span>' : '<span class="badge badge-soft-secondary">Nonaktif</span>' ?></td>
-            <?php if ($mng): ?><td class="text-end text-nowrap">
+            <?php if ($mngAll): ?><td class="text-end text-nowrap">
                 <form class="d-inline" method="post" action="<?= $base ?>/jadwal/<?= $s['id'] ?>/toggle"><?= csrf_field() ?><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-power"></i></button></form>
                 <form class="d-inline" method="post" action="<?= $base ?>/jadwal/<?= $s['id'] ?>/hapus" data-confirm="Jadwal ini dihapus." data-confirm-title="Hapus jadwal?" data-confirm-ok="Ya, hapus" data-danger><?= csrf_field() ?><button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i></button></form></td><?php endif; ?></tr>
     <?php endforeach; ?>
     <?php if (! $schedules): ?><tr><td colspan="5" class="empty"><i class="bi bi-calendar-week"></i>Belum ada jadwal.</td></tr><?php endif; ?>
     </tbody></table></div></div></div>
-<?php if ($mng): ?><div class="col-lg-5"><form class="card" method="post" action="<?= $base ?>/jadwal/tambah"><?= csrf_field() ?>
+<?php if ($mngAll): ?><div class="col-lg-5"><form class="card" method="post" action="<?= $base ?>/jadwal/tambah"><?= csrf_field() ?>
     <div class="card-header fw-semibold">Tambah jadwal</div>
     <div class="card-body"><div class="row g-2">
         <div class="col-12"><label class="form-label">Aksi</label><select class="form-select form-select-sm" name="action" id="sAct"><option value="block">Blokir</option><option value="limit">Limit bandwidth</option></select></div>

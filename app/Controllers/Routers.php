@@ -22,14 +22,29 @@ class Routers extends BaseController
         if (in_array($st, ['online', 'offline', 'unknown'], true)) {
             $m->where('status', $st);
         }
+        \App\Libraries\RouterScope::apply($m, 'id');
         $perPage = per_page(10);
         $rows    = $m->orderBy('nama', 'ASC')->paginate($perPage);
 
         return view('routers/index', ['rows' => $rows, 'pager' => $m->pager, 'q' => $q, 'status' => $st, 'total' => $m->pager->getTotal(), 'page' => $m->pager->getCurrentPage(), 'perPage' => $perPage]);
     }
 
+    /** Menambah router baru hanya untuk pengguna tanpa batasan router (router baru tidak ada di cakupan pengguna terbatas). */
+    private function denyIfScoped()
+    {
+        if (\App\Libraries\RouterScope::restricted()) {
+            return $this->fail('Akun Anda dibatasi pada router tertentu, jadi tidak dapat menambah router baru. Hubungi superadmin.', 'router');
+        }
+
+        return null;
+    }
+
     public function create()
     {
+        if ($r = $this->denyIfScoped()) {
+            return $r;
+        }
+
         return view('routers/form', ['router' => null]);
     }
 
@@ -106,6 +121,9 @@ class Routers extends BaseController
 
     public function store()
     {
+        if ($r = $this->denyIfScoped()) {
+            return $r;
+        }
         if (! $this->validate($this->rules(true))) {
             return $this->fail(implode(' ', $this->validator->getErrors()), 'router/baru', true);
         }

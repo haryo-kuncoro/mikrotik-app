@@ -126,7 +126,7 @@ class Poller
                     log_message('warning', 'Log router #' . $rid . ' tidak terbaca: ' . $e->getMessage());
                 }
             }
-            $devRaw = Settings::bool('track_devices') ? $this->fetchDevices($api, $rid) : null;
+            $devRaw = Settings::bool('track_devices') ? $this->fetchDevices($api, $rid, (string) ($r['wan_interface'] ?? '')) : null;
             try {
                 if (GroupEnforcer::needsSync($rid)) {
                     GroupEnforcer::syncRouter($api, $r); // pakai koneksi yang sama: tanpa login tambahan
@@ -286,7 +286,7 @@ class Poller
      *
      * @return array<string,mixed>
      */
-    private function fetchDevices(RouterOSClient $api, int $rid): array
+    private function fetchDevices(RouterOSClient $api, int $rid, string $wan = ''): array
     {
         $out = ['hotspot' => null, 'ppp' => null, 'leases' => null, 'addrs' => null];
         $try = static function (callable $fn) {
@@ -301,7 +301,11 @@ class Poller
 
         // Peta IP→perangkat untuk Traffic Flow (cukup tiap 60 detik; lease bisa ribuan baris)
         if (Settings::bool('track_devices') && cache()->get('devmap_sync_' . $rid) === null) {
-            $out['leases'] = $try(fn () => array_slice($api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name'], ['?status=bound']), 0, 5000));
+            // semua lease (bound + statis yang sedang offline); disaring di DeviceMap
+            $out['leases'] = $try(fn () => array_slice($api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name,comment,status,dynamic,disabled']), 0, 5000));
+            // tabel ARP: menjangkau perangkat ber-IP statis yang tidak muncul di DHCP
+            $out['arp']    = $try(fn () => array_slice($api->comm('/ip/arp/print', ['.proplist' => 'address,mac-address,interface,comment,dynamic,invalid']), 0, 5000));
+            $out['wan']    = $wan;
             $out['addrs']  = $try(fn () => $api->comm('/ip/address/print', ['.proplist' => 'address']));
             $out['map_due'] = true;
         }

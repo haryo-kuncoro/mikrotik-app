@@ -153,7 +153,7 @@ if (! function_exists('open_alert_count')) {
         static $n = null;
         if ($n === null) {
             try {
-                $n = db_connect()->table('alerts')->where('status', 'open')->countAllResults();
+                $n = \App\Libraries\RouterScope::apply(db_connect()->table('alerts')->where('status', 'open'), 'router_id')->countAllResults();
             } catch (\Throwable $e) {
                 $n = 0;
             }

@@ -57,7 +57,7 @@ abstract class BaseController extends Controller
     protected function routerOr404(int $id): array
     {
         $r = (new \App\Models\RouterModel())->find($id);
-        if (! $r) {
+        if (! $r || ! \App\Libraries\RouterScope::allows($id)) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('Router tidak ditemukan.');
         }
 

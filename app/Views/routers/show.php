@@ -48,6 +48,7 @@
             <li class="nav-item"><button class="nav-link" data-tab="interfaces" type="button">Interface</button></li>
             <li class="nav-item"><button class="nav-link" data-tab="active" type="button">Pengguna aktif</button></li>
             <li class="nav-item"><button class="nav-link" data-tab="dhcp" type="button">DHCP</button></li>
+            <li class="nav-item"><button class="nav-link" data-tab="arp" type="button">ARP / IP statis</button></li>
             <li class="nav-item"><button class="nav-link" data-tab="logs" type="button">Log live</button></li>
         </ul>
     </div>
@@ -58,7 +59,7 @@
 <script src="<?= asset('vendor/chartjs/chart.umd.js') ?>"></script>
 <script nonce="<?= csp_nonce() ?>">
 (function () {
-    var id = <?= $id ?>, base = '<?= base_url('router/' . $id) ?>', canKick = <?= can('router.control') ? 'true' : 'false' ?>, tab = 'resource', range = '24h';
+    var id = <?= $id ?>, base = '<?= base_url('router/' . $id) ?>', canKick = <?= can('router.control') ? 'true' : 'false' ?>, canDhcp = <?= can('router.dhcp') ? 'true' : 'false' ?>, dhcpServers = [], tab = 'resource', range = '24h';
     var C = App.chartColors();
     var T = App.lineChart(document.getElementById('chT'), { datasets: [{ label: 'Download', data: [], borderColor: C.rx, backgroundColor: App.alpha(C.rx, .12) }, { label: 'Upload', data: [], borderColor: C.tx, backgroundColor: App.alpha(C.tx, .12) }], fmt: App.bps, themed: [{ i: 0, key: 'rx' }, { i: 1, key: 'tx' }] });
     var CP = App.lineChart(document.getElementById('chC'), { datasets: [{ label: 'CPU %', data: [], borderColor: C.rx, backgroundColor: App.alpha(C.rx, .12) }], max: 100, hardMax: 100, fmt: function (v) { return v + '%'; }, themed: [{ i: 0, key: 'rx' }] });
@@ -133,7 +134,27 @@
                 + mkTable('ppp', ['Nama', 'Layanan', 'Caller ID', 'IP', 'Uptime', ''], d.ppp, function (x) { return '<tr><td>' + App.esc(x.name) + '</td><td>' + App.esc(x.service) + '</td><td class="mono">' + App.esc(x.caller) + '</td><td class="mono">' + App.esc(x.address) + '</td><td>' + App.esc(x.uptime) + '</td><td>' + kickBtn('kick-ppp', x.id, x.name) + '</td></tr>'; }, function (x) { return [x.name, x.service, x.caller, x.address].join(' '); });
         },
         dhcp: function (d) {
-            return mkTable('dhcp', ['IP', 'MAC', 'Hostname', 'Status', 'Server', 'Terakhir terlihat', 'Komentar'], d.rows, function (x) { return '<tr><td class="mono">' + App.esc(x.address) + '</td><td class="mono">' + App.esc(x.mac) + '</td><td>' + App.esc(x.host) + '</td><td>' + (x.status === 'bound' ? '<span class="badge badge-soft-success">bound</span>' : '<span class="badge badge-soft-secondary">' + App.esc(x.status) + '</span>') + '</td><td>' + App.esc(x.server) + '</td><td>' + App.esc(x.last) + '</td><td>' + App.esc(x.comment) + '</td></tr>'; }, function (x) { return [x.address, x.mac, x.host, x.status, x.server, x.comment].join(' '); });
+            dhcpServers = d.servers || [];
+            var add = canDhcp ? '<div class="mb-2"><button class="btn btn-sm btn-primary" data-dhcp-add><i class="bi bi-plus-lg me-1"></i>Tambah lease statis</button> <span class="small text-secondary ms-2">Lease statis &amp; komentar disimpan langsung di MikroTik.</span></div>' : '';
+            return add + mkTable('dhcp', ['IP', 'MAC', 'Hostname', 'Status', 'Server', 'Terakhir terlihat', 'Komentar', ''], d.rows, function (x) {
+                var st = x.disabled ? '<span class="badge badge-soft-secondary">disabled</span>' : (x.status === 'bound' ? '<span class="badge badge-soft-success">bound</span>' : '<span class="badge badge-soft-secondary">' + App.esc(x.status) + '</span>');
+                var type = x.static ? '<span class="badge badge-soft-info ms-1">Statis</span>' : '<span class="badge badge-soft-secondary ms-1">Dinamis</span>';
+                var lbl = (x.comment || x.host || x.address);
+                var btn = '';
+                if (canDhcp) {
+                    btn = (x.static ? '' : '<button class="btn btn-sm btn-outline-primary me-1" data-dhcp="static" data-id="' + App.esc(x.id) + '" data-label="' + App.esc(lbl) + '" data-comment="' + App.esc(x.comment) + '" title="Jadikan statis"><i class="bi bi-pin-angle"></i> Statis</button>')
+                        + '<button class="btn btn-sm btn-outline-secondary me-1" data-dhcp="comment" data-id="' + App.esc(x.id) + '" data-label="' + App.esc(lbl) + '" data-comment="' + App.esc(x.comment) + '" title="Ubah komentar"><i class="bi bi-chat-left-text"></i></button>'
+                        + (x.static ? '<button class="btn btn-sm btn-outline-danger" data-dhcp="remove" data-id="' + App.esc(x.id) + '" data-label="' + App.esc(lbl) + '" title="Hapus lease statis"><i class="bi bi-trash3"></i></button>' : '');
+                }
+                return '<tr><td class="mono">' + App.esc(x.address) + '</td><td class="mono">' + App.esc(x.mac) + '</td><td>' + App.esc(x.host) + '</td><td>' + st + type + '</td><td>' + App.esc(x.server) + '</td><td>' + App.esc(x.last) + '</td><td>' + App.esc(x.comment) + '</td><td class="text-nowrap">' + btn + '</td></tr>';
+            }, function (x) { return [x.address, x.mac, x.host, x.status, x.server, x.comment, x.static ? 'statis' : 'dinamis'].join(' '); });
+        },
+        arp: function (d) {
+            return '<div class="alert alert-info py-2 small">Perangkat ber-IP statis tidak punya lease DHCP, tetapi terlihat di tabel ARP selama aktif. Aplikasi memakai tabel ini (kecuali interface WAN <b>' + App.esc(d.wan || '-') + '</b>) untuk mengenali MAC-nya, sehingga trafiknya terdata dan bisa dimasukkan ke grup. Perangkat yang sedang mati tidak muncul.</div>'
+                + mkTable('arp', ['IP', 'MAC', 'Interface', 'Jenis', 'Komentar', ''], d.rows, function (x) {
+                    var btn = (canDhcp && x.static) ? '<button class="btn btn-sm btn-outline-secondary" data-arp-comment data-id="' + App.esc(x.id) + '" data-label="' + App.esc(x.address) + '" data-comment="' + App.esc(x.comment) + '" title="Ubah komentar"><i class="bi bi-chat-left-text"></i></button>' : '';
+                    return '<tr><td class="mono">' + App.esc(x.address) + '</td><td class="mono">' + App.esc(x.mac) + '</td><td>' + App.esc(x.interface) + '</td><td>' + (x.static ? '<span class="badge badge-soft-info">Statis</span>' : '<span class="badge badge-soft-secondary">Dinamis</span>') + (x.invalid ? ' <span class="badge badge-soft-danger">invalid</span>' : '') + '</td><td>' + App.esc(x.comment) + '</td><td>' + btn + '</td></tr>';
+                }, function (x) { return [x.address, x.mac, x.interface, x.comment, x.static ? 'statis' : 'dinamis'].join(' '); });
         },
         logs: function (d) {
             return mkTable('logs', ['Waktu', 'Topik', 'Pesan', ''], d.rows, function (x) { return '<tr' + (x.risky ? ' class="table-warning"' : '') + '><td class="text-nowrap small">' + App.esc(x.time) + '</td><td class="small">' + App.esc(x.topics) + '</td><td class="cell-wrap">' + App.esc(x.message) + '</td><td><span class="badge badge-soft-' + (sv[x.severity] || 'secondary') + '">' + App.esc(x.severity) + '</span></td></tr>'; }, function (x) { return [x.time, x.topics, x.message, x.severity].join(' '); });
@@ -165,6 +186,28 @@
                 if (!r.isConfirmed) return;
                 App.post(base + '/aksi/iface', { name: f.dataset.iface, enable: en ? 1 : 0 }).then(function (d) { App.toast(d.ok ? 'success' : 'error', d.message); if (d.ok) loadTab(); });
             });
+        }
+    });
+
+
+    function act(path, data) { return App.post(base + '/aksi/' + path, data).then(function (d) { App.toast(d.ok ? 'success' : 'error', d.message); if (d.ok) loadTab(); return d; }); }
+    body.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-dhcp],[data-dhcp-add],[data-arp-comment]'); if (!b) return;
+        if (b.matches('[data-dhcp-add]')) {
+            var opts = '<option value="">(otomatis)</option>' + dhcpServers.map(function (n) { return '<option>' + App.esc(n) + '</option>'; }).join('');
+            Swal.fire({ title: 'Tambah lease statis', showCancelButton: true, confirmButtonText: 'Simpan ke MikroTik', cancelButtonText: 'Batal', reverseButtons: true, focusConfirm: false,
+                html: '<div class="text-start px-2"><label class="form-label small mb-1">IP</label><input id="la" class="form-control mb-2" placeholder="192.168.88.50"><label class="form-label small mb-1">MAC</label><input id="lm" class="form-control mb-2" placeholder="AA:BB:CC:DD:EE:FF"><label class="form-label small mb-1">DHCP server</label><select id="ls" class="form-select mb-2">' + opts + '</select><label class="form-label small mb-1">Komentar (mis. nama komputer)</label><input id="lc" class="form-control" maxlength="100" placeholder="PC Lab 01"></div>',
+                preConfirm: function () { var v = { address: document.getElementById('la').value.trim(), mac: document.getElementById('lm').value.trim(), server: document.getElementById('ls').value, comment: document.getElementById('lc').value.trim() }; if (!v.address || !v.mac) { Swal.showValidationMessage('IP dan MAC wajib diisi'); return false; } return v; }
+            }).then(function (r) { if (r.isConfirmed) act('dhcp-add', r.value); });
+            return;
+        }
+        var id = b.dataset.id, label = b.dataset.label, cm = b.dataset.comment || '';
+        if (b.matches('[data-arp-comment]') || b.dataset.dhcp === 'comment' || b.dataset.dhcp === 'static') {
+            var kind = b.matches('[data-arp-comment]') ? 'arp-comment' : (b.dataset.dhcp === 'static' ? 'dhcp-static' : 'dhcp-comment');
+            App.confirm({ title: kind === 'dhcp-static' ? 'Jadikan statis?' : 'Ubah komentar', text: kind === 'dhcp-static' ? "'" + label + "' akan memakai IP ini secara tetap (disimpan di MikroTik). Komentar (opsional):" : "Komentar untuk '" + label + "' (disimpan di MikroTik):", icon: 'question', ok: 'Simpan', input: 'text', inputValue: cm, inputAttributes: { maxlength: 100, placeholder: 'mis. PC Lab 01' } })
+                .then(function (r) { if (r.isConfirmed) act(kind, { id: id, label: label, comment: r.value || '' }); });
+        } else if (b.dataset.dhcp === 'remove') {
+            App.confirm({ title: 'Hapus lease statis?', text: "Lease '" + label + "' dihapus dari MikroTik; perangkat akan mendapat IP dinamis.", ok: 'Ya, hapus', icon: 'warning', danger: true }).then(function (r) { if (r.isConfirmed) act('dhcp-remove', { id: id, label: label }); });
         }
     });
 

@@ -346,3 +346,42 @@ Tab *Trafik* pada grup, kartu *Grup perangkat — hari ini* di Dashboard, dan ta
 | "not enough permissions" | API user belum punya policy `write`. |
 | "Router tidak terjangkau" | Router offline; aturan diterapkan otomatis saat polling berhasil. |
 | Limit tidak terasa | Trafik di-FastTrack, atau ada queue lain yang lebih dulu cocok. |
+
+---
+
+## DHCP statis, komentar, dan perangkat ber-IP statis (v1.6.0)
+
+### Kelola DHCP dari aplikasi (admin)
+Menu *Router MikroTik → detail router → tab DHCP*:
+- **Statis** — mengubah lease dinamis menjadi statis (`/ip dhcp-server lease make-static`); komentar boleh diisi sekalian (mis. nama komputer).
+- **Komentar** (ikon balon) — mengubah `comment` lease. Komentar ini dipakai aplikasi sebagai **nama perangkat** (menggantikan hostname) di Top 10, laporan, dan grup.
+- **Tambah lease statis** — IP + MAC + DHCP server + komentar. Ditolak bila IP/MAC sudah punya lease.
+- **Hapus** — hanya untuk lease statis; perangkat lalu mendapat IP dinamis.
+Semua perubahan langsung tersimpan di MikroTik (bukan hanya di aplikasi) dan tercatat di Audit Log. Butuh API user dengan policy `write`; operator tidak diberi akses ini.
+
+### Perangkat ber-IP statis (tanpa DHCP)
+Komputer yang IP-nya diset manual tidak punya lease DHCP, tetapi **terlihat di tabel ARP** selama aktif. Sejak v1.6.0 poller membaca `/ip arp` (interface WAN diabaikan) tiap ±60 detik sehingga:
+1. MAC perangkat dikenali → trafik (Traffic Flow) tercatat per perangkat, bukan hanya per IP.
+2. Perangkat muncul di **Grup Perangkat → Impor** (filter *ARP / IP statis*), lalu bisa diblokir/dilimit massal.
+3. Beri nama lewat kolom **comment** pada entri ARP statis (tab *ARP / IP statis*), atau tambahkan `/ip arp add address=… mac-address=… interface=… comment="PC Lab 01"` di router (sekaligus mengunci IP↔MAC dan mencegah IP ganda bila `arp=reply-only` dipakai).
+
+Catatan penting:
+- Perangkat yang **mati/tidak aktif** tidak ada di tabel ARP dinamis; ia muncul lagi begitu menyala dan mengirim trafik. Entri ARP *statis* selalu terdaftar.
+- Trafik tetap membutuhkan **Traffic Flow** aktif; tanpanya hanya Hotspot/PPP yang terhitung.
+- Komputer di jaringan yang tidak dilewati router (satu switch/VLAN tanpa melewati router) tidak terlihat oleh MikroTik, jadi tidak bisa dihitung.
+- Untuk memperbarui peta sekarang juga, klik *Poll sekarang* atau tunggu ±1 menit.
+
+---
+
+## Mapping pengguna → router (v1.7.0)
+
+1. Jalankan migrasi **000011** (menu Migrasi Database). Pengguna yang sudah ada tetap "Semua router".
+2. *Pengguna → Tambah/Ubah*: bagian **Akses router** → pilih *Semua router* atau *Router tertentu saja* lalu centang routernya (minimal satu).
+3. Efeknya untuk pengguna terbatas: daftar router, dashboard (kartu, grafik, peringatan, log berisiko, perangkat tersibuk), laporan trafik, peringatan, log, tab DHCP/ARP, dan grup hanya mencakup routernya. Mengakses router lain lewat URL menghasilkan 404.
+4. Aturan:
+   - Superadmin selalu mengakses semua router; cakupan akun sendiri tidak bisa diubah sendiri.
+   - Admin terbatas hanya dapat memetakan operator ke router dalam cakupannya (tidak bisa memberi "semua router"); pemetaan operator di luar cakupannya dibiarkan.
+   - Akun terbatas tidak dapat menambah router baru dan tidak dapat memakai Tong Sampah untuk router/grup.
+   - Peringatan sistem (tanpa router, mis. login gagal) tidak ditampilkan ke akun terbatas.
+5. **Grup Perangkat**: akun terbatas melihat grup yang punya anggota di routernya, hanya anggota di routernya, dan boleh menambah/mengeluarkan perangkat di routernya (admin). Aksi untuk seluruh grup (blokir, limit, reset, jadwal, ubah, hapus) hanya dapat dilakukan bila **semua** anggota grup ada di router miliknya; bila tidak, aplikasi menolak dan menjelaskan alasannya. Ini mencegah blokir/limit menyentuh router di luar akses akun.
+6. Audit Log mencatat perubahan akses router pada pengguna.

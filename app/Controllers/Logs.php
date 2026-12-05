@@ -16,6 +16,7 @@ class Logs extends BaseController
 
         $b = $db->table('router_logs l')->select('l.*, r.nama AS router_nama')->join('routers r', 'r.id = l.router_id', 'left');
         $rid ? $b->where('l.router_id', $rid) : null;
+        \App\Libraries\RouterScope::apply($b, 'l.router_id');
         in_array($sev, ['info', 'warning', 'error', 'critical'], true) ? $b->where('l.severity', $sev) : null;
         $risk === '1' ? $b->where('l.is_risky', 1) : null;
         if ($q !== '') {
@@ -35,7 +36,7 @@ class Logs extends BaseController
         $pager->makeLinks($page, $perPage, $total, 'bootstrap_full');
 
         return view('logs/index', [
-            'rows' => $rows, 'pager' => $pager, 'page' => $page, 'perPage' => $perPage, 'routers' => $db->table('routers')->select('id,nama')->where('deleted_at', null)->orderBy('nama')->get()->getResultArray(),
+            'rows' => $rows, 'pager' => $pager, 'page' => $page, 'perPage' => $perPage, 'routers' => \App\Libraries\RouterScope::apply($db->table('routers')->select('id,nama')->where('deleted_at', null), 'id')->orderBy('nama')->get()->getResultArray(),
             'f' => ['router' => $rid, 'severity' => $sev, 'risky' => $risk, 'q' => $q, 'from' => $from, 'to' => $to], 'total' => $total,
         ]);
     }

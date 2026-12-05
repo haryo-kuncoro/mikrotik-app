@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\Audit;
+use App\Libraries\RouterScope;
 use App\Models\UserModel;
 use Config\Access;
 
@@ -35,12 +36,23 @@ class Users extends BaseController
         $perPage = per_page(10);
         $rows    = $m->orderBy('role', 'ASC')->orderBy('nama', 'ASC')->paginate($perPage);
 
-        return view('users/index', ['rows' => $rows, 'pager' => $m->pager, 'q' => $q, 'total' => $m->pager->getTotal(), 'page' => $m->pager->getCurrentPage(), 'perPage' => $perPage]);
+        $scopeInfo = [];
+        if ($rows) {
+            $uids = array_column($rows, 'id');
+            try { // tabel baru dari migrasi 000011; abaikan bila belum dijalankan
+                foreach (db_connect()->table('user_routers')->select('user_id, COUNT(*) AS n', false)->whereIn('user_id', $uids)->groupBy('user_id')->get()->getResultArray() as $x) {
+                    $scopeInfo[(int) $x['user_id']] = (int) $x['n'];
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return view('users/index', ['scopeInfo' => $scopeInfo, 'rows' => $rows, 'pager' => $m->pager, 'q' => $q, 'total' => $m->pager->getTotal(), 'page' => $m->pager->getCurrentPage(), 'perPage' => $perPage]);
     }
 
     public function create()
     {
-        return view('users/form', ['user' => null, 'roles' => $this->manageable()]);
+        return view('users/form', ['user' => null, 'roles' => $this->manageable()] + $this->scopeData(null));
     }
 
     public function edit(int $id)
@@ -48,7 +60,75 @@ class Users extends BaseController
         $u = $this->userOr404($id);
         unset($u['password']);
 
-        return view('users/form', ['user' => $u, 'roles' => $this->manageable()]);
+        return view('users/form', ['user' => $u, 'roles' => $this->manageable()] + $this->scopeData($u));
+    }
+
+    /** Router yang boleh dipilih oleh pengguna saat ini + pemetaan yang sudah ada milik target. */
+    private function scopeData(?array $target): array
+    {
+        $opts = RouterScope::apply(db_connect()->table('routers')->select('id,nama,host')->where('deleted_at', null), 'id')->orderBy('nama')->get()->getResultArray();
+        $sel  = [];
+        if ($target) {
+            $sel = array_map('intval', array_column(db_connect()->table('user_routers')->select('router_id')->where('user_id', $target['id'])->get()->getResultArray(), 'router_id'));
+        }
+
+        return ['routerOptions' => $opts, 'routerSelected' => $sel, 'allRouters' => $target ? (int) ($target['all_routers'] ?? 1) === 1 : true, 'actorScoped' => RouterScope::restricted()];
+    }
+
+    /**
+     * Simpan pemetaan router. Pengguna yang sendirinya dibatasi hanya mengatur router dalam cakupannya,
+     * tidak bisa memberi akses "semua router", dan pemetaan di luar cakupannya dibiarkan apa adanya.
+     *
+     * @return string|null pesan error
+     */
+    private function saveScope(int $userId, string $role): ?string
+    {
+        $db = db_connect();
+        if ($role === 'superadmin') {
+            $db->table('users')->where('id', $userId)->update(['all_routers' => 1]);
+
+            return null;
+        }
+        $mine     = RouterScope::ids(); // null = tanpa batas
+        $existing = array_map('intval', array_column($db->table('user_routers')->select('router_id')->where('user_id', $userId)->get()->getResultArray(), 'router_id'));
+        $valid    = array_map('intval', array_column($db->table('routers')->select('id')->where('deleted_at', null)->get()->getResultArray(), 'id'));
+        $allowed  = $mine === null ? $valid : array_values(array_intersect($valid, $mine));
+        $picked   = array_values(array_intersect(array_map('intval', (array) $this->request->getPost('router_ids')), $allowed));
+        $all      = $mine === null && $this->request->getPost('akses_router') !== 'tertentu';
+        if ($mine === null) {
+            if (! $all && ! $picked) {
+                return 'Pilih minimal satu router, atau pilih "Semua router".';
+            }
+        } else {
+            // pemetaan di luar cakupan akun ini dipertahankan; yang di dalam cakupan diganti pilihan baru
+            $picked = array_values(array_unique(array_merge(array_diff($existing, $mine), $picked)));
+            if (! $picked) {
+                return 'Pilih minimal satu router untuk akun ini.';
+            }
+        }
+        $db->transStart();
+        $db->table('user_routers')->where('user_id', $userId)->delete();
+        if (! $all) {
+            foreach ($picked as $rid) {
+                $db->table('user_routers')->insert(['user_id' => $userId, 'router_id' => $rid]);
+            }
+        }
+        $db->table('users')->where('id', $userId)->update(['all_routers' => $all ? 1 : 0]);
+        $db->transComplete();
+        RouterScope::flush();
+
+        return null;
+    }
+
+    private function scopeLabel(int $userId): string
+    {
+        $u = db_connect()->table('users')->select('all_routers')->where('id', $userId)->get()->getRowArray();
+        if (! $u || (int) $u['all_routers'] === 1) {
+            return 'semua router';
+        }
+        $names = array_column(db_connect()->table('user_routers ur')->select('r.nama')->join('routers r', 'r.id = ur.router_id')->where('ur.user_id', $userId)->get()->getResultArray(), 'nama');
+
+        return 'router: ' . ($names ? implode(', ', $names) : '(tidak ada)');
     }
 
     private function passwordOk(string $pw): ?string
@@ -84,8 +164,15 @@ class Users extends BaseController
             'email' => trim((string) $this->request->getPost('email')) ?: null, 'role' => $this->request->getPost('role'),
             'password' => password_hash($pw, PASSWORD_DEFAULT), 'is_active' => $this->request->getPost('is_active') ? 1 : 0, 'must_change_password' => 1,
         ];
-        (new UserModel())->insert($d);
-        Audit::log('tambah', 'pengguna', $d['username'], "Menambah pengguna {$d['username']} ({$d['role']})", null, $d);
+        $um = new UserModel();
+        $um->insert($d);
+        $newId = (int) $um->getInsertID();
+        if ($err = $this->saveScope($newId, $d['role'])) {
+            $um->delete($newId, true);
+
+            return $this->fail($err, 'pengguna/baru', true);
+        }
+        Audit::log('tambah', 'pengguna', $d['username'], "Menambah pengguna {$d['username']} ({$d['role']}) — akses " . $this->scopeLabel($newId), null, $d);
 
         return $this->ok('Pengguna berhasil ditambahkan. Mereka akan diminta mengganti password saat login pertama.', 'pengguna');
     }
@@ -121,8 +208,19 @@ class Users extends BaseController
             $d['password']             = password_hash($pw, PASSWORD_DEFAULT);
             $d['must_change_password'] = 1;
         }
+        $before = $this->scopeLabel($id);
+        if ($id !== $this->me['id']) { // cakupan akun sendiri tidak dapat diubah sendiri
+            if ($err = $this->saveScope($id, $d['role'])) {
+                return $this->fail($err, 'pengguna/' . $id . '/ubah', true);
+            }
+        }
         (new UserModel())->update($id, $d);
         [$o, $n] = Audit::diff($old, $d);
+        $after = $this->scopeLabel($id);
+        if ($before !== $after) {
+            $o['akses_router'] = $before;
+            $n['akses_router'] = $after;
+        }
         if ($pw !== '') {
             $o['password'] = '***';
             $n['password'] = '*** (direset)';

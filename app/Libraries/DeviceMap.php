@@ -10,11 +10,24 @@ class DeviceMap
     {
         $isMac = static fn (string $m) => (bool) preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i', $m);
         $map   = [];
+        // ARP lebih dulu (prioritas terendah): perangkat ber-IP statis tanpa lease DHCP. Interface WAN diabaikan.
+        $wan = (string) ($raw['wan'] ?? '');
+        foreach ((array) ($raw['arp'] ?? []) as $a) {
+            $ip = (string) ($a['address'] ?? '');
+            $m  = strtoupper((string) ($a['mac-address'] ?? ''));
+            if ($ip === '' || ! $isMac($m) || ($a['invalid'] ?? '') === 'true' || ($wan !== '' && ($a['interface'] ?? '') === $wan)) {
+                continue;
+            }
+            $map[$ip] = ['mac' => $m, 'name' => (string) ($a['comment'] ?? ''), 'source' => 'arp'];
+        }
         foreach ((array) ($raw['leases'] ?? []) as $l) {
             $ip = (string) ($l['address'] ?? '');
-            if ($ip !== '') {
-                $m = strtoupper((string) ($l['mac-address'] ?? ''));
-                $map[$ip] = ['mac' => $isMac($m) ? $m : '', 'name' => (string) ($l['host-name'] ?? ''), 'source' => 'dhcp'];
+            // bound, atau lease statis (tidak dinamis & tidak disabled) walau perangkatnya sedang offline
+            $static = ($l['dynamic'] ?? 'true') === 'false' && ($l['disabled'] ?? '') !== 'true';
+            if ($ip !== '' && (($l['status'] ?? 'bound') === 'bound' || $static)) {
+                $m    = strtoupper((string) ($l['mac-address'] ?? ''));
+                $name = (string) ($l['comment'] ?? '') !== '' ? (string) $l['comment'] : (string) ($l['host-name'] ?? '');
+                $map[$ip] = ['mac' => $isMac($m) ? $m : ($map[$ip]['mac'] ?? ''), 'name' => $name !== '' ? $name : ($map[$ip]['name'] ?? ''), 'source' => 'dhcp'];
             }
         }
         foreach ((array) ($raw['hotspot'] ?? []) as $h) {

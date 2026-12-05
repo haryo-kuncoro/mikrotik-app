@@ -37,6 +37,7 @@ class Access extends BaseConfig
         // Pengelolaan MikroTik
         'router.manage'     => ['admin'],              // tambah/ubah/hapus router
         'router.control'    => ['admin', 'operator'],  // putus pengguna aktif, aktif/nonaktif interface
+        'router.dhcp'       => ['admin'],              // kelola DHCP lease (statis/komentar) & komentar ARP statis di router
         'router.reboot'     => [],                     // hanya superadmin
 
         // Pengguna aplikasi

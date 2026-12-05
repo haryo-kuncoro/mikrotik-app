@@ -13,6 +13,7 @@ class Alerts extends BaseController
         $q  = trim((string) $this->request->getGet('q'));
         $b  = $db->table('alerts a')->select('a.*, r.nama AS router_nama, u.username AS ack_user')
             ->join('routers r', 'r.id = a.router_id', 'left')->join('users u', 'u.id = a.ack_by', 'left');
+        \App\Libraries\RouterScope::apply($b, 'a.router_id'); // peringatan sistem (tanpa router) tidak ditampilkan ke pengguna terbatas
         in_array($st, ['open', 'ack', 'resolved'], true) ? $b->where('a.status', $st) : null;
         if ($q !== '') {
             $b->groupStart()->like('a.title', $q)->orLike('a.message', $q)->orLike('r.nama', $q)->groupEnd();
@@ -31,7 +32,7 @@ class Alerts extends BaseController
     {
         $db = db_connect();
         $a  = $db->table('alerts')->where('id', $id)->get()->getRowArray();
-        if (! $a) {
+        if (! $a || (\App\Libraries\RouterScope::restricted() && ($a['router_id'] === null || ! \App\Libraries\RouterScope::allows((int) $a['router_id'])))) {
             return $this->fail('Peringatan tidak ditemukan.');
         }
         $db->table('alerts')->where('id', $id)->update(['status' => 'ack', 'ack_by' => $this->me['id'], 'ack_at' => date('Y-m-d H:i:s')]);
@@ -43,8 +44,9 @@ class Alerts extends BaseController
     public function ackAll()
     {
         $db = db_connect();
-        $n  = $db->table('alerts')->where('status', 'open')->countAllResults();
-        $db->table('alerts')->where('status', 'open')->update(['status' => 'ack', 'ack_by' => $this->me['id'], 'ack_at' => date('Y-m-d H:i:s')]);
+        $scope = static fn ($b) => \App\Libraries\RouterScope::apply($b->where('status', 'open'), 'router_id');
+        $n  = $scope($db->table('alerts'))->countAllResults();
+        $scope($db->table('alerts'))->update(['status' => 'ack', 'ack_by' => $this->me['id'], 'ack_at' => date('Y-m-d H:i:s')]);
         Audit::log('tangani_semua', 'peringatan', null, "Menandai {$n} peringatan terbuka sebagai ditangani");
 
         return $this->ok("{$n} peringatan ditandai sudah ditangani.", 'peringatan');

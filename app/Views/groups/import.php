@@ -4,8 +4,8 @@
 <?= $this->section('content') ?>
 <div class="card">
     <div class="card-header"><form class="d-flex flex-wrap gap-2 w-100" method="get">
-        <select class="form-select form-select-sm w-auto" name="router" onchange="this.form.submit()"><?php foreach ($routers as $r): ?><option value="<?= $r['id'] ?>" <?= (int) $r['id'] === $rid ? 'selected' : '' ?>><?= esc($r['nama']) ?></option><?php endforeach; ?></select>
-        <select class="form-select form-select-sm w-auto" name="sumber" onchange="this.form.submit()"><option value="">Semua sumber</option><?php foreach (['dhcp' => 'DHCP', 'hotspot' => 'Hotspot', 'ppp' => 'PPP'] as $k => $lb): ?><option value="<?= $k ?>" <?= $src === $k ? 'selected' : '' ?>><?= $lb ?></option><?php endforeach; ?></select>
+        <select class="form-select form-select-sm w-auto" name="router"><?php foreach ($routers as $r): ?><option value="<?= $r['id'] ?>" <?= (int) $r['id'] === $rid ? 'selected' : '' ?>><?= esc($r['nama']) ?></option><?php endforeach; ?></select>
+        <select class="form-select form-select-sm w-auto" name="sumber"><option value="">Semua sumber</option><?php foreach (['dhcp' => 'DHCP', 'hotspot' => 'Hotspot', 'ppp' => 'PPP', 'arp' => 'ARP / IP statis'] as $k => $lb): ?><option value="<?= $k ?>" <?= $src === $k ? 'selected' : '' ?>><?= $lb ?></option><?php endforeach; ?></select>
         <input class="form-control form-control-sm w-auto flex-grow-1" style="max-width:260px" name="q" value="<?= esc($q) ?>" placeholder="Cari hostname / IP / MAC…"><button class="btn btn-sm btn-primary"><i class="bi bi-search"></i> Cari</button>
     </form></div>
     <form method="post" action="<?= base_url('grup/' . $g['id'] . '/impor') ?>">
@@ -24,5 +24,5 @@
 </div>
 <?= $this->endSection() ?>
 <?= $this->section('scripts') ?>
-<script nonce="<?= csp_nonce() ?>">document.getElementById('all')?.addEventListener('change',function(){document.querySelectorAll('.cb').forEach(c=>c.checked=this.checked)});</script>
+<script nonce="<?= csp_nonce() ?>">document.querySelectorAll('select[name=router],select[name=sumber]').forEach(function(e){e.addEventListener('change',function(){e.form.submit()})});document.getElementById('all')?.addEventListener('change',function(){document.querySelectorAll('.cb').forEach(c=>c.checked=this.checked)});</script>
 <?= $this->endSection() ?>

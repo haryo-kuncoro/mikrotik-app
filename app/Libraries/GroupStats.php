@@ -21,6 +21,7 @@ class GroupStats
         if ($groupId !== null) {
             $b->where('m.group_id', $groupId);
         }
+        RouterScope::apply($b, 'm.router_id');
         $best = [];
         foreach ($b->groupBy('m.id, d.source')->get()->getResultArray() as $r) {
             $t = (int) $r['down'] + (int) $r['up'];
@@ -36,7 +37,8 @@ class GroupStats
     public static function byGroup(string $from, string $to): array
     {
         $map = [];
-        foreach (db_connect()->table('device_group_members m')->select('m.id, m.group_id')->join('device_groups g', 'g.id = m.group_id')->where('g.deleted_at', null)->get()->getResultArray() as $r) {
+        $mb = db_connect()->table('device_group_members m')->select('m.id, m.group_id')->join('device_groups g', 'g.id = m.group_id')->where('g.deleted_at', null);
+        foreach (RouterScope::apply($mb, 'm.router_id')->get()->getResultArray() as $r) {
             $map[(int) $r['id']] = (int) $r['group_id'];
         }
         $out = [];

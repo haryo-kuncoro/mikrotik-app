@@ -71,6 +71,7 @@ class ReportBuilder
             ->select("{$g} AS g, SUM(rx_bytes) AS rx, SUM(tx_bytes) AS tx, MAX(rx_peak_bps) AS rxp, MAX(tx_peak_bps) AS txp", false)
             ->where('is_total', 1)->where('hour_start >=', $fromStr)->where('hour_start <=', $toStr);
         $routerId ? $b->where('router_id', $routerId) : null;
+        \App\Libraries\RouterScope::apply($b, 'router_id');
         foreach ($b->groupBy('g')->get()->getResultArray() as $r) {
             if (isset($rows[$r['g']])) {
                 $rows[$r['g']]['rx']      = (int) $r['rx'];
@@ -85,6 +86,7 @@ class ReportBuilder
             ->select("router_id, {$g} AS g, SUM(cpu_sum) AS cs, MAX(cpu_max) AS cm, SUM(mem_sum) AS ms, SUM(users_sum) AS us, MAX(users_max) AS um, SUM(samples) AS n", false)
             ->where('hour_start >=', $fromStr)->where('hour_start <=', $toStr);
         $routerId ? $b->where('router_id', $routerId) : null;
+        \App\Libraries\RouterScope::apply($b, 'router_id');
         $acc = [];
         foreach ($b->groupBy('router_id, g')->get()->getResultArray() as $r) {
             $n = max(1, (int) $r['n']);
@@ -108,6 +110,7 @@ class ReportBuilder
             ->join('routers r', 'r.id = h.router_id', 'left')
             ->where('h.is_total', 1)->where('h.hour_start >=', $fromStr)->where('h.hour_start <=', $toStr);
         $routerId ? $b->where('h.router_id', $routerId) : null;
+        \App\Libraries\RouterScope::apply($b, 'h.router_id');
         $perRouter = $b->groupBy('h.router_id, r.nama')->orderBy('rx', 'DESC')->get()->getResultArray();
 
         $b = $db->table('traffic_hourly h')
@@ -115,6 +118,7 @@ class ReportBuilder
             ->join('routers r', 'r.id = h.router_id', 'left')
             ->where('h.hour_start >=', $fromStr)->where('h.hour_start <=', $toStr);
         $routerId ? $b->where('h.router_id', $routerId) : null;
+        \App\Libraries\RouterScope::apply($b, 'h.router_id');
         $topIf = $b->groupBy('r.nama, h.iface')->orderBy('rx', 'DESC')->limit(50)->get()->getResultArray();
         usort($topIf, static fn ($a, $b) => ($b['rx'] + $b['tx']) <=> ($a['rx'] + $a['tx']));
         $topIf = array_slice($topIf, 0, 10);
@@ -143,7 +147,12 @@ class ReportBuilder
     {
         $tot = GroupStats::byGroup($from, $to);
         $out = [];
-        $gs  = db_connect()->table('device_groups g')->select('g.id,g.nama,g.eff_state,(SELECT COUNT(*) FROM device_group_members m WHERE m.group_id=g.id) AS n', false)->where('g.deleted_at', null)->get()->getResultArray();
+        $gs  = db_connect()->table('device_groups g')->select('g.id,g.nama,g.eff_state,(SELECT COUNT(*) FROM device_group_members m WHERE m.group_id=g.id' . RouterScope::sql('m.router_id') . ') AS n', false)->where('g.deleted_at', null);
+        if (RouterScope::restricted()) { // hanya grup yang kosong atau punya anggota di router miliknya
+            $gs->groupStart()->where('NOT EXISTS (SELECT 1 FROM device_group_members x WHERE x.group_id = g.id)', null, false)
+                ->orWhere('EXISTS (SELECT 1 FROM device_group_members x WHERE x.group_id = g.id' . RouterScope::sql('x.router_id') . ')', null, false)->groupEnd();
+        }
+        $gs = $gs->get()->getResultArray();
         foreach ($gs as $g) {
             $t = $tot[(int) $g['id']] ?? ['down' => 0, 'up' => 0];
             $out[] = ['id' => (int) $g['id'], 'nama' => $g['nama'], 'state' => $g['eff_state'], 'members' => (int) $g['n'], 'down' => $t['down'], 'up' => $t['up'], 'total' => $t['down'] + $t['up']];
@@ -167,6 +176,7 @@ class ReportBuilder
             ->join('routers r', 'r.id = d.router_id', 'left')
             ->where('d.day >=', $from)->where('d.day <=', $to);
         $routerId ? $b->where('d.router_id', $routerId) : null;
+        \App\Libraries\RouterScope::apply($b, 'd.router_id');
         $best    = [];
         $sources = [];
         foreach ($b->groupBy('d.router_id, r.nama, d.dev_key, d.source')->get()->getResultArray() as $r) {

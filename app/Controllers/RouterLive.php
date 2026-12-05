@@ -37,10 +37,10 @@ class RouterLive extends BaseController
     public function data(int $id, string $what)
     {
         $r = $this->routerOr404($id);
-        if (! in_array($what, ['resource', 'interfaces', 'active', 'dhcp', 'logs'], true)) {
+        if (! in_array($what, ['resource', 'interfaces', 'active', 'dhcp', 'arp', 'logs'], true)) {
             return $this->json(['ok' => false, 'message' => 'Jenis data tidak dikenal.'], 404);
         }
-        $key    = 'live_' . $id . '_' . $what;
+        $key    = 'live_' . $id . '_' . $what . (can('router.dhcp') ? '_m' : '');
         $cached = cache()->get($key);
         if ($cached !== null) {
             return $this->json($cached);
@@ -89,10 +89,30 @@ class RouterLive extends BaseController
                 case 'dhcp':
                     $rows = [];
                     try {
-                        $rows = $api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address,host-name,status,server,last-seen,comment']);
+                        $rows = $api->comm('/ip/dhcp-server/lease/print', ['.proplist' => '.id,address,mac-address,host-name,status,server,last-seen,comment,dynamic,disabled']);
                     } catch (RouterOSException $e) {
                     }
-                    $out = ['ok' => true, 'rows' => array_map(static fn ($x) => ['address' => $x['address'] ?? '', 'mac' => $x['mac-address'] ?? '', 'host' => $x['host-name'] ?? '', 'status' => $x['status'] ?? '', 'server' => $x['server'] ?? '', 'last' => $x['last-seen'] ?? '', 'comment' => $x['comment'] ?? ''], array_slice($rows, 0, 5000))];
+                    $servers = [];
+                    try {
+                        $servers = array_column($api->comm('/ip/dhcp-server/print', ['.proplist' => 'name']), 'name');
+                    } catch (RouterOSException $e) {
+                    }
+                    $out = ['ok' => true, 'servers' => $servers, 'can_manage' => can('router.dhcp'), 'rows' => array_map(static fn ($x) => [
+                        'id' => $x['.id'] ?? '', 'address' => $x['address'] ?? '', 'mac' => $x['mac-address'] ?? '', 'host' => $x['host-name'] ?? '', 'status' => $x['status'] ?? '',
+                        'server' => $x['server'] ?? '', 'last' => $x['last-seen'] ?? '', 'comment' => $x['comment'] ?? '',
+                        'static' => ($x['dynamic'] ?? 'true') === 'false', 'disabled' => ($x['disabled'] ?? '') === 'true',
+                    ], array_slice($rows, 0, 5000))];
+                    break;
+                case 'arp':
+                    $rows = [];
+                    try {
+                        $rows = $api->comm('/ip/arp/print', ['.proplist' => '.id,address,mac-address,interface,comment,dynamic,invalid,status']);
+                    } catch (RouterOSException $e) {
+                    }
+                    $out = ['ok' => true, 'can_manage' => can('router.dhcp'), 'wan' => (string) $r['wan_interface'], 'rows' => array_map(static fn ($x) => [
+                        'id' => $x['.id'] ?? '', 'address' => $x['address'] ?? '', 'mac' => $x['mac-address'] ?? '', 'interface' => $x['interface'] ?? '',
+                        'comment' => $x['comment'] ?? '', 'static' => ($x['dynamic'] ?? 'true') === 'false', 'invalid' => ($x['invalid'] ?? '') === 'true',
+                    ], array_slice($rows, 0, 5000))];
                     break;
                 default: // logs
                     $rows = array_reverse(array_slice($api->comm('/log/print', ['.proplist' => 'time,topics,message']), -500));
@@ -138,6 +158,24 @@ class RouterLive extends BaseController
                     $api->comm($enable ? '/interface/enable' : '/interface/disable', ['numbers' => $name]);
                     $desc = ($enable ? 'Mengaktifkan' : 'Menonaktifkan') . " interface '{$name}' pada {$r['nama']}";
                     break;
+                case 'dhcp-static':   // jadikan lease dinamis menjadi statis (+ komentar opsional)
+                case 'dhcp-comment':  // ubah komentar lease
+                case 'dhcp-remove':   // hapus lease statis
+                case 'dhcp-add':      // tambah lease statis manual
+                case 'arp-comment':   // ubah komentar entri ARP statis
+                    if (! can('router.dhcp')) {
+                        return $this->json(['ok' => false, 'message' => 'Hanya admin yang boleh mengelola DHCP/ARP router.'], 403);
+                    }
+                    $desc = $this->manageAddress($api, $r, $act);
+                    if (is_array($desc)) {
+                        return $this->json($desc, 422);
+                    }
+                    foreach (['dhcp', 'arp'] as $w) {
+                        cache()->delete('live_' . $id . '_' . $w);
+                        cache()->delete('live_' . $id . '_' . $w . '_m');
+                    }
+                    cache()->delete('devmap_sync_' . $id); // peta perangkat diperbarui pada polling berikutnya
+                    break;
                 case 'reboot':
                     if (! can('router.reboot')) {
                         return $this->json(['ok' => false, 'message' => 'Hanya superadmin yang boleh me-reboot router.'], 403);
@@ -169,5 +207,80 @@ class RouterLive extends BaseController
         Audit::log('aksi_router', 'router', $r['nama'], $desc);
 
         return $this->json(['ok' => true, 'message' => $desc . ' — berhasil.']);
+    }
+    /** @return string|array deskripsi audit bila sukses, atau array error (422) */
+    private function manageAddress(RouterOSClient $api, array $r, string $act)
+    {
+        $p       = $this->request;
+        $comment = trim((string) $p->getPost('comment'));
+        if (mb_strlen($comment) > 100 || preg_match('/[\x00-\x1F\x7F]/', $comment)) {
+            return ['ok' => false, 'message' => 'Komentar maksimal 100 karakter tanpa karakter kontrol.'];
+        }
+        $id = (string) $p->getPost('id');
+        $needId = $act !== 'dhcp-add';
+        if ($needId && ! preg_match('/^\*[0-9A-Fa-f]+$/', $id)) {
+            return ['ok' => false, 'message' => 'ID entri tidak valid.'];
+        }
+        $label = mb_substr(trim((string) $p->getPost('label')), 0, 80);
+        $nm    = $r['nama'];
+        switch ($act) {
+            case 'dhcp-static':
+                $api->comm('/ip/dhcp-server/lease/make-static', ['.id' => $id]);
+                if ($comment !== '') {
+                    $api->comm('/ip/dhcp-server/lease/set', ['.id' => $id, 'comment' => $comment]);
+                }
+
+                return "Menjadikan lease DHCP '{$label}' statis pada {$nm}" . ($comment !== '' ? " (komentar: {$comment})" : '');
+            case 'dhcp-comment':
+                $api->comm('/ip/dhcp-server/lease/set', ['.id' => $id, 'comment' => $comment]);
+
+                return "Mengubah komentar lease DHCP '{$label}' pada {$nm} menjadi '{$comment}'";
+            case 'dhcp-remove':
+                $row = $api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'dynamic'], ['?.id=' . $id])[0] ?? null;
+                if (! $row || ($row['dynamic'] ?? 'true') !== 'false') {
+                    return ['ok' => false, 'message' => 'Hanya lease statis yang boleh dihapus dari sini.'];
+                }
+                $api->comm('/ip/dhcp-server/lease/remove', ['.id' => $id]);
+
+                return "Menghapus lease statis '{$label}' pada {$nm}";
+            case 'arp-comment':
+                $row = $api->comm('/ip/arp/print', ['.proplist' => 'dynamic'], ['?.id=' . $id])[0] ?? null;
+                if (! $row || ($row['dynamic'] ?? 'true') !== 'false') {
+                    return ['ok' => false, 'message' => 'Komentar hanya bisa diubah pada entri ARP statis.'];
+                }
+                $api->comm('/ip/arp/set', ['.id' => $id, 'comment' => $comment]);
+
+                return "Mengubah komentar ARP '{$label}' pada {$nm} menjadi '{$comment}'";
+            default: // dhcp-add
+                $ip  = (string) $p->getPost('address');
+                $mac = strtoupper((string) $p->getPost('mac'));
+                $srv = (string) $p->getPost('server');
+                $h   = preg_replace('/[^0-9A-F]/', '', $mac);
+                if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || strlen($h) !== 12) {
+                    return ['ok' => false, 'message' => 'IP (IPv4) atau MAC tidak valid.'];
+                }
+                if ($srv !== '' && ! preg_match('/^[A-Za-z0-9 _.\-]{1,60}$/', $srv)) {
+                    return ['ok' => false, 'message' => 'Nama DHCP server tidak valid.'];
+                }
+                $mac = implode(':', str_split($h, 2));
+                $dup = $api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address,mac-address'], ['?address=' . $ip]);
+                if ($dup) {
+                    return ['ok' => false, 'message' => "IP {$ip} sudah dipakai lease lain di router ini."];
+                }
+                $dupm = $api->comm('/ip/dhcp-server/lease/print', ['.proplist' => 'address'], ['?mac-address=' . $mac]);
+                if ($dupm) {
+                    return ['ok' => false, 'message' => "MAC {$mac} sudah punya lease ({$dupm[0]['address']}). Ubah lease itu, atau hapus dulu bila statis."];
+                }
+                $params = ['address' => $ip, 'mac-address' => $mac];
+                if ($srv !== '') {
+                    $params['server'] = $srv;
+                }
+                if ($comment !== '') {
+                    $params['comment'] = $comment;
+                }
+                $api->comm('/ip/dhcp-server/lease/add', $params);
+
+                return "Menambah lease statis {$ip} ({$mac}) pada {$nm}" . ($comment !== '' ? " — {$comment}" : '');
+        }
     }
 }

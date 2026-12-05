@@ -19,12 +19,21 @@ class Trash extends BaseController
         return ['user' => 'pengguna', 'group' => 'grup'][$mod] ?? 'router';
     }
 
+    /** Router & grup lintas router tidak boleh dikelola dari tong sampah oleh akun yang dibatasi router. */
+    private function scopedBlocked(string $mod): bool
+    {
+        return in_array($mod, ['router', 'group'], true) && \App\Libraries\RouterScope::restricted();
+    }
+
     public function index()
     {
         $db  = db_connect();
         $mod = (string) $this->request->getGet('modul');
         $mod = isset(self::MODULES[$mod]) ? $mod : 'router';
         $q   = trim((string) $this->request->getGet('q'));
+        if ($this->scopedBlocked($mod)) {
+            return $this->fail('Tong sampah router/grup hanya untuk akun tanpa batasan router.', 'tong-sampah?modul=user');
+        }
         $cfg = self::MODULES[$mod];
 
         $b = $db->table($cfg['table'])->where('deleted_at IS NOT NULL', null, false);
@@ -58,6 +67,9 @@ class Trash extends BaseController
         $mod = (string) $this->request->getPost('modul');
         $id  = (int) $this->request->getPost('id');
         if (! isset(self::MODULES[$mod])) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+        if ($this->scopedBlocked($mod)) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
         $cfg = self::MODULES[$mod];
@@ -110,6 +122,9 @@ class Trash extends BaseController
     {
         $mod = (string) $this->request->getPost('modul');
         if (! isset(self::MODULES[$mod])) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+        if ($this->scopedBlocked($mod)) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
         $cfg = self::MODULES[$mod];

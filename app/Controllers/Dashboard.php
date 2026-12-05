@@ -8,7 +8,7 @@ class Dashboard extends BaseController
 {
     public function index()
     {
-        $routers = db_connect()->table('routers')->select('id,nama')->where('deleted_at', null)->orderBy('nama')->get()->getResultArray();
+        $routers = \App\Libraries\RouterScope::apply(db_connect()->table('routers')->select('id,nama')->where('deleted_at', null), 'id')->orderBy('nama')->get()->getResultArray();
 
         return view('dashboard/index', ['routers' => $routers]);
     }
@@ -21,7 +21,7 @@ class Dashboard extends BaseController
         if (! isset(Charts::RANGES[$range])) {
             $range = '1h';
         }
-        $key  = 'dash_' . $rid . '_' . $range;
+        $key  = 'dash_' . $rid . '_' . $range . '_' . \App\Libraries\RouterScope::sig();
         $data = cache()->get($key);
         if ($data === null) {
             $data = $this->build($rid ?: null, $range);
@@ -64,10 +64,12 @@ class Dashboard extends BaseController
     {
         $db = db_connect();
         $rq = static function ($b) use ($rid, $db) {
+            \App\Libraries\RouterScope::apply($b, 'router_id');
+
             return $rid ? $b->where('router_id', $rid) : $b;
         };
 
-        $routers = $db->table('routers')->where('deleted_at', null);
+        $routers = \App\Libraries\RouterScope::apply($db->table('routers')->where('deleted_at', null), 'id');
         $routers = $rid ? $routers->where('id', $rid) : $routers;
         $routers = $routers->orderBy('nama')->get()->getResultArray();
         $ids     = array_column($routers, 'id');
@@ -116,14 +118,15 @@ class Dashboard extends BaseController
 
         $riskyCount = $rq($db->table('router_logs')->where('is_risky', 1)->where('log_time >=', date('Y-m-d H:i:s', time() - 86400)))->countAllResults();
         $alertsOpen = $rq($db->table('alerts')->where('status', 'open'))->countAllResults();
-        if (! $rid) {
-            $alertsOpen = $db->table('alerts')->where('status', 'open')->countAllResults();
+        if (! $rid && ! \App\Libraries\RouterScope::restricted()) {
+            $alertsOpen = $db->table('alerts')->where('status', 'open')->countAllResults(); // termasuk peringatan sistem
         }
 
         if ($rid) {
             $logs = $db->table('router_logs l')->select('l.log_time, l.topics, l.message, l.severity, r.nama')->join('routers r', 'r.id = l.router_id', 'left')->where('l.is_risky', 1)->where('l.router_id', $rid)->orderBy('l.log_time', 'DESC')->limit(8);
         } else {
             $logs = $db->table('router_logs l')->select('l.log_time, l.topics, l.message, l.severity, r.nama')->join('routers r', 'r.id = l.router_id', 'left')->where('l.is_risky', 1)->orderBy('l.log_time', 'DESC')->limit(8);
+            \App\Libraries\RouterScope::apply($logs, 'l.router_id');
         }
         $riskyLogs = array_map(static function ($l) {
             $l['time'] = fmt_dt($l['log_time'], 'd/m H:i:s');
@@ -132,6 +135,7 @@ class Dashboard extends BaseController
         }, $logs->get()->getResultArray());
 
         $al = $db->table('alerts a')->select('a.id,a.type,a.severity,a.title,a.created_at,a.status,r.nama')->join('routers r', 'r.id = a.router_id', 'left')->orderBy('a.id', 'DESC')->limit(6);
+        \App\Libraries\RouterScope::apply($al, 'a.router_id');
         if ($rid) {
             $al->where('a.router_id', $rid);
         }
@@ -142,6 +146,7 @@ class Dashboard extends BaseController
         }, $al->get()->getResultArray());
 
         $ti = $db->table('interface_state i')->select('r.nama, i.name, i.rx_bps, i.tx_bps')->join('routers r', 'r.id = i.router_id')->where('r.deleted_at', null)->where('i.disabled', 0);
+        \App\Libraries\RouterScope::apply($ti, 'i.router_id');
         if ($rid) {
             $ti->where('i.router_id', $rid);
         }

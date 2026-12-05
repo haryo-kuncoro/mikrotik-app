@@ -55,7 +55,7 @@
       showCancelButton: true, confirmButtonText: opts.ok || 'Ya, lanjutkan', cancelButtonText: opts.cancel || 'Batal', reverseButtons: true,
       focusCancel: !!opts.danger, customClass: { confirmButton: opts.danger ? 'swal-danger' : '' },
       input: opts.input || undefined, inputLabel: opts.inputLabel || undefined, inputPlaceholder: opts.inputPlaceholder || undefined,
-      inputAttributes: opts.inputAttributes || undefined, inputValidator: opts.inputValidator || undefined
+      inputAttributes: opts.inputAttributes || undefined, inputValue: opts.inputValue !== undefined ? opts.inputValue : undefined, inputValidator: opts.inputValidator || undefined
     });
   };
 
