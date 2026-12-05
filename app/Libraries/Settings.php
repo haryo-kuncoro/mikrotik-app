@@ -35,6 +35,7 @@ class Settings
         'retention_domains_days' => '90',
         'flow_enabled'           => '1', // terima Traffic Flow (NetFlow v5) dari router
         'flow_port'              => '2055',
+        'dns_stat'               => '',  // diisi poller (status baca DNS cache)
         'flow_stat'              => '',  // diisi collector (status terakhir), bukan pengaturan
         // Backup
         'backup_auto'            => '1',

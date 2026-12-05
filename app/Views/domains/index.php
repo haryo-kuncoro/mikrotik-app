@@ -12,6 +12,12 @@ $url = static fn (array $o) => site_url('situs') . '?' . http_build_query(array_
 ?>
 <?php if (! $enabled): ?><div class="alert alert-warning small"><i class="bi bi-exclamation-triangle me-1"></i>Deteksi situs belum aktif. Aktifkan <strong>Terima Traffic Flow</strong> dan <strong>Deteksi domain/situs</strong> di Pengaturan, lalu jalankan <code>php spark mikrotik:flow</code>. Router juga harus menjadi DNS server klien (lihat PANDUAN).</div><?php endif; ?>
 
+<?php $bad = array_filter($diag, static fn ($x) => $x['ok'] === false); if ($t['all'] <= 0 || $bad): ?>
+<div class="card mb-3"><div class="card-header"><i class="bi bi-clipboard2-pulse me-1"></i>Diagnostik deteksi situs</div>
+<ul class="list-group list-group-flush"><?php foreach ($diag as $x): ?>
+<li class="list-group-item small d-flex gap-2"><i class="bi <?= $x['ok'] ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger' ?>"></i><div><strong><?= esc($x['label']) ?></strong> — <?= esc($x['info']) ?></div></li>
+<?php endforeach; ?></ul></div>
+<?php endif; ?>
 <div class="card mb-3"><div class="card-body">
 <form class="row g-2 align-items-end" method="get">
     <div class="col-6 col-md-2"><label class="form-label">Periode</label><select class="form-select" name="hari"><?php foreach ([1 => 'Hari ini', 7 => '7 hari', 30 => '30 hari', 90 => '90 hari'] as $d => $lb): ?><option value="<?= $d ?>" <?= $days === $d ? 'selected' : '' ?>><?= $lb ?></option><?php endforeach; ?></select></div>

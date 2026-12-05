@@ -309,8 +309,13 @@ class Poller
             $out['addrs']  = $try(fn () => $api->comm('/ip/address/print', ['.proplist' => 'address']));
             $out['map_due'] = true;
             if (Settings::bool('track_domains') && Settings::bool('flow_enabled')) {
-                $dns = $try(fn () => $api->comm('/ip/dns/cache/print', ['.proplist' => 'name,type,data']));
-                $out['dns'] = is_array($dns) ? array_slice($dns, 0, 20000) : [];
+                try {
+                    $dns = $api->comm('/ip/dns/cache/print', ['.proplist' => 'name,type,data']);
+                    $out['dns'] = array_slice($dns, 0, 20000);
+                } catch (RouterOSException $e) {
+                    $out['dns'] = [];
+                    $out['dns_err'] = mb_substr($e->getMessage(), 0, 150);
+                }
             }
         }
 
@@ -415,9 +420,12 @@ class Poller
 
         if (! empty($raw['map_due'])) {
             DeviceMap::sync($rid, $raw);
-            if (! empty($raw['dns'])) {
+            if (isset($raw['dns'])) {
                 try {
-                    DnsMap::sync($rid, $raw['dns']);
+                    $n = $raw['dns'] ? DnsMap::sync($rid, $raw['dns']) : 0;
+                    $st = json_decode(Settings::get('dns_stat') ?: '[]', true) ?: [];
+                    $st[$rid] = ['at' => time(), 'entries' => count($raw['dns']), 'new' => $n, 'err' => (string) ($raw['dns_err'] ?? '')];
+                    Settings::set('dns_stat', json_encode($st));
                 } catch (\Throwable $e) {
                     log_message('error', 'DnsMap: ' . $e->getMessage());
                 }

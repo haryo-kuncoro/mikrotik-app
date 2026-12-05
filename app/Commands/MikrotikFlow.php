@@ -26,6 +26,10 @@ class MikrotikFlow extends BaseCommand
         '--bind' => 'Alamat bind (bawaan 0.0.0.0)',
     ];
 
+    private int $domAt = 0;
+    private string $domErr = '';
+    private bool $trackNow = false;
+
     private const WINDOW   = 10; // detik: jendela hitung laju (live + puncak)
     private const DB_EVERY = 60; // detik: tulis akumulasi ke database
 
@@ -154,6 +158,7 @@ class MikrotikFlow extends BaseCommand
                     $enabled = Settings::bool('flow_enabled') && Settings::bool('track_devices');
                     [$routers, $names] = $this->loadRouters();
                     $trackDom = $enabled && Settings::bool('track_domains');
+                    $this->trackNow = $trackDom;
                     $maps = [];
                     $doms = [];
                     foreach ($routers as [$rid]) {
@@ -174,7 +179,15 @@ class MikrotikFlow extends BaseCommand
                 try {
                     $this->flushDb($acc, $maps);
                     $acc = [];
-                    $this->flushDomains($dacc, $maps);
+                    try {
+                        $this->flushDomains($dacc, $maps);
+                        $this->domAt  = $dacc ? time() : $this->domAt;
+                        $this->domErr = '';
+                    } catch (\Throwable $ex) {
+                        $this->domErr = mb_substr($ex->getMessage(), 0, 200);
+                        log_message('error', 'Flow domain gagal: ' . $ex->getMessage());
+                        db_connect()->reconnect();
+                    }
                     $dacc = [];
                 } catch (\Throwable $ex) {
                     log_message('warning', 'Flow simpan gagal: ' . $ex->getMessage());
@@ -267,7 +280,7 @@ class MikrotikFlow extends BaseCommand
     private function writeStat(array $stat, int $rejected, string $lastBad): void
     {
         try {
-            Settings::set('flow_stat', json_encode(['at' => time(), 'routers' => $stat, 'rejected' => $rejected, 'last_rejected' => $lastBad]));
+            Settings::set('flow_stat', json_encode(['at' => time(), 'domains' => $this->trackNow, 'dom_at' => $this->domAt, 'dom_err' => $this->domErr, 'routers' => $stat, 'rejected' => $rejected, 'last_rejected' => $lastBad]));
         } catch (\Throwable $e) {
             // abaikan
         }
