@@ -77,6 +77,11 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->post('grup/(:num)/sinkron', 'Groups::sync/$1', ['filter' => 'perm:group.act']);
 
     // Laporan
+    $routes->get('situs', 'Domains::index', ['filter' => 'perm:domain.view']);
+    $routes->get('situs/csv', 'Domains::csv', ['filter' => 'perm:domain.view']);
+    $routes->get('situs/kategori', 'Domains::categories', ['filter' => 'perm:domain.manage']);
+    $routes->post('situs/kategori', 'Domains::categorySave', ['filter' => 'perm:domain.manage']);
+    $routes->post('situs/kategori/(:num)/hapus', 'Domains::categoryDelete/$1', ['filter' => 'perm:domain.manage']);
     $routes->get('laporan', 'Reports::index', ['filter' => 'perm:report.view']);
     $routes->get('laporan/data', 'Reports::data', ['filter' => 'perm:report.view']);
     $routes->get('laporan/csv', 'Reports::csv', ['filter' => 'perm:report.export']);

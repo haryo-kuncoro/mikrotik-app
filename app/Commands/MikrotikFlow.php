@@ -5,6 +5,7 @@ namespace App\Commands;
 use App\Libraries\DbUtil;
 use App\Libraries\DeviceLive;
 use App\Libraries\DeviceMap;
+use App\Libraries\DnsMap;
 use App\Libraries\FlowParser;
 use App\Libraries\Settings;
 use CodeIgniter\CLI\BaseCommand;
@@ -52,6 +53,9 @@ class MikrotikFlow extends BaseCommand
         $refresh  = 0;
         $enabled  = true;
         $names    = [];
+        $doms     = [];   // rid => ip luar => domain
+        $dacc     = [];   // rid => ip lokal => domain => [down, up, flows]
+        $trackDom = false;
 
         while (true) {
             $r = [$sock];
@@ -87,8 +91,24 @@ class MikrotikFlow extends BaseCommand
                             }
                             if ($la) {
                                 $win[$rid][$a][1] = ($win[$rid][$a][1] ?? 0) + $bytes; // upload (dari perangkat)
+                                if ($trackDom) {
+                                    $d = $doms[$rid][$b] ?? '(tidak dikenal)';
+                                    $x = &$dacc[$rid][$a][$d];
+                                    $x = $x ?? [0, 0, 0];
+                                    $x[1] += $bytes;
+                                    $x[2]++;
+                                    unset($x);
+                                }
                             } else {
                                 $win[$rid][$b][0] = ($win[$rid][$b][0] ?? 0) + $bytes; // download (ke perangkat)
+                                if ($trackDom) {
+                                    $d = $doms[$rid][$a] ?? '(tidak dikenal)';
+                                    $x = &$dacc[$rid][$b][$d];
+                                    $x = $x ?? [0, 0, 0];
+                                    $x[0] += $bytes;
+                                    $x[2]++;
+                                    unset($x);
+                                }
                             }
                         }
                         unset($st);
@@ -133,9 +153,14 @@ class MikrotikFlow extends BaseCommand
                     Settings::flush();
                     $enabled = Settings::bool('flow_enabled') && Settings::bool('track_devices');
                     [$routers, $names] = $this->loadRouters();
+                    $trackDom = $enabled && Settings::bool('track_domains');
                     $maps = [];
+                    $doms = [];
                     foreach ($routers as [$rid]) {
                         $maps[$rid] = DeviceMap::load($rid);
+                        if ($trackDom) {
+                            $doms[$rid] = DnsMap::load($rid);
+                        }
                     }
                 } catch (\Throwable $ex) {
                     log_message('warning', 'Flow refresh gagal: ' . $ex->getMessage());
@@ -149,6 +174,8 @@ class MikrotikFlow extends BaseCommand
                 try {
                     $this->flushDb($acc, $maps);
                     $acc = [];
+                    $this->flushDomains($dacc, $maps);
+                    $dacc = [];
                 } catch (\Throwable $ex) {
                     log_message('warning', 'Flow simpan gagal: ' . $ex->getMessage());
                     db_connect()->reconnect();
@@ -195,6 +222,42 @@ class MikrotikFlow extends BaseCommand
                     'name' => mb_substr((string) ($m['name'] ?? ''), 0, 100), 'ip' => $ip, 'mac' => $mac,
                     'down_bytes' => $down, 'up_bytes' => $up, 'peak_down_bps' => $pd, 'peak_up_bps' => $pu,
                 ], ['down_bytes', 'up_bytes'], ['peak_down_bps', 'peak_up_bps'], ['name', 'ip', 'mac']);
+            }
+        }
+        $db->transComplete();
+    }
+
+    /**
+     * Simpan agregat domain per perangkat. Maks. 150 domain per perangkat per tulis; sisanya masuk "(lainnya)".
+     *
+     * @param array<int,array<string,array<string,array{0:int,1:int,2:int}>>> $dacc
+     * @param array<int,array<string,array<string,mixed>>>                    $maps
+     */
+    private function flushDomains(array $dacc, array $maps): void
+    {
+        $day = date('Y-m-d');
+        $db  = db_connect();
+        $db->transStart();
+        foreach ($dacc as $rid => $ips) {
+            foreach ($ips as $ip => $list) {
+                $mac = (string) ($maps[$rid][$ip]['mac'] ?? '');
+                $key = $mac !== '' ? strtolower($mac) : 'i:' . $ip;
+                uasort($list, static fn ($x, $y) => ($y[0] + $y[1]) <=> ($x[0] + $x[1]));
+                if (count($list) > 150) {
+                    $rest = array_slice($list, 150, null, true);
+                    $list = array_slice($list, 0, 150, true);
+                    $o    = [0, 0, 0];
+                    foreach ($rest as $v) {
+                        $o = [$o[0] + $v[0], $o[1] + $v[1], $o[2] + $v[2]];
+                    }
+                    $list['(lainnya)'] = $o;
+                }
+                foreach ($list as $dom => [$down, $up, $flows]) {
+                    DbUtil::upsert('device_domain_daily', ['router_id', 'day', 'dev_key', 'domain'], [
+                        'router_id' => $rid, 'day' => $day, 'dev_key' => mb_substr($key, 0, 64), 'domain' => mb_substr((string) $dom, 0, 190),
+                        'down_bytes' => $down, 'up_bytes' => $up, 'flows' => $flows,
+                    ], ['down_bytes', 'up_bytes', 'flows']);
+                }
             }
         }
         $db->transComplete();

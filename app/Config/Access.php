@@ -30,6 +30,8 @@ class Access extends BaseConfig
         'alert.ack'         => ['admin', 'operator'],
 
         // Grup perangkat: lihat & jalankan aksi (admin, operator); kelola grup/anggota/jadwal (admin)
+        'domain.view'       => ['admin', 'operator'],
+        'domain.manage'     => ['admin'],
         'group.view'        => ['admin', 'operator'],
         'group.act'         => ['admin', 'operator'],
         'group.manage'      => ['admin'],

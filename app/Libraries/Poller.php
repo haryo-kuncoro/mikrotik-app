@@ -308,6 +308,10 @@ class Poller
             $out['wan']    = $wan;
             $out['addrs']  = $try(fn () => $api->comm('/ip/address/print', ['.proplist' => 'address']));
             $out['map_due'] = true;
+            if (Settings::bool('track_domains') && Settings::bool('flow_enabled')) {
+                $dns = $try(fn () => $api->comm('/ip/dns/cache/print', ['.proplist' => 'name,type,data']));
+                $out['dns'] = is_array($dns) ? array_slice($dns, 0, 20000) : [];
+            }
         }
 
         return $out;
@@ -411,6 +415,13 @@ class Poller
 
         if (! empty($raw['map_due'])) {
             DeviceMap::sync($rid, $raw);
+            if (! empty($raw['dns'])) {
+                try {
+                    DnsMap::sync($rid, $raw['dns']);
+                } catch (\Throwable $e) {
+                    log_message('error', 'DnsMap: ' . $e->getMessage());
+                }
+            }
             cache()->save('devmap_sync_' . $rid, 1, 60);
         }
 

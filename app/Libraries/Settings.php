@@ -31,6 +31,8 @@ class Settings
         'retention_audit_days'   => '0', // 0 = simpan selamanya
         'retention_devices_days' => '400',
         'track_devices'          => '1',
+        'track_domains'          => '1',
+        'retention_domains_days' => '90',
         'flow_enabled'           => '1', // terima Traffic Flow (NetFlow v5) dari router
         'flow_port'              => '2055',
         'flow_stat'              => '',  // diisi collector (status terakhir), bukan pengaturan

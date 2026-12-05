@@ -30,6 +30,7 @@ $form = static fn (string $path, string $label, string $icon, string $cls, strin
 <ul class="nav nav-tabs mb-3">
     <?php foreach (['anggota' => 'Anggota (' . count($members) . ')', 'jadwal' => 'Jadwal (' . count($schedules) . ')', 'trafik' => 'Trafik'] as $k => $lb): ?>
     <li class="nav-item"><a class="nav-link <?= $tab === $k ? 'active' : '' ?>" href="<?= $base ?>?tab=<?= $k ?>"><?= $lb ?></a></li><?php endforeach; ?>
+    <?php if (can('domain.view')): ?><li class="nav-item"><a class="nav-link" href="<?= site_url('situs') ?>?grup=<?= (int) $g['id'] ?>"><i class="bi bi-globe2 me-1"></i>Situs</a></li><?php endif; ?>
 </ul>
 
 <?php if ($tab === 'anggota'): ?>

@@ -385,3 +385,22 @@ Catatan penting:
    - Peringatan sistem (tanpa router, mis. login gagal) tidak ditampilkan ke akun terbatas.
 5. **Grup Perangkat**: akun terbatas melihat grup yang punya anggota di routernya, hanya anggota di routernya, dan boleh menambah/mengeluarkan perangkat di routernya (admin). Aksi untuk seluruh grup (blokir, limit, reset, jadwal, ubah, hapus) hanya dapat dilakukan bila **semua** anggota grup ada di router miliknya; bila tidak, aplikasi menolak dan menjelaskan alasannya. Ini mencegah blokir/limit menyentuh router di luar akses akun.
 6. Audit Log mencatat perubahan akses router pada pengguna.
+
+
+## Aktivitas Situs — domain yang diakses perangkat (v1.8.0)
+
+Fitur ini membaca **nama domain** (mis. `youtube.com`), bukan alamat URL lengkap, karena HTTPS terenkripsi. Cara kerja: Poller membaca `/ip/dns/cache` router (A + CNAME) untuk memetakan IP → domain; collector Traffic Flow mencocokkan IP tujuan/asal tiap flow ke domain tersebut dan menjumlahkan per perangkat per hari.
+
+### Prasyarat
+1. Traffic Flow aktif dan `php spark mikrotik:flow` berjalan (lihat bagian Traffic Flow); migrasi 000012 sudah dijalankan.
+2. Router harus menjadi **DNS server klien**: `/ip dns set allow-remote-requests=yes`, DHCP server `dns-server=<IP router>`.
+3. Agar klien tidak memakai DNS lain, paksa lewat router:
+   `/ip firewall nat add chain=dstnat protocol=udp dst-port=53 in-interface-list=LAN action=redirect to-ports=53 comment="paksa DNS"` (ulangi untuk `protocol=tcp`).
+4. Pengaturan → "Deteksi domain/situs yang diakses" aktif.
+
+### Batasan (penting)
+- DNS cache router bersifat global, bukan per klien: pemetaan IP→domain adalah **perkiraan**. Situs di balik CDN bersama bisa tertukar (nama terbaru menang).
+- DNS-over-HTTPS/TLS di browser/aplikasi melewati router, sehingga domain tidak terdeteksi (tampil sebagai "(tidak dikenal)"). Kartu "Cakupan nama domain" menunjukkan persentase trafik yang berhasil dipetakan.
+- Hanya IPv4 (NetFlow v5). URL/halaman spesifik tidak bisa dilihat.
+- Kategori berdasarkan daftar domain bawaan; admin dapat menambah/mengubah di Aktivitas Situs → Kategori.
+- **Privasi:** beri tahu pengguna jaringan bahwa aktivitas domain dipantau, sesuai kebijakan/regulasi setempat.
